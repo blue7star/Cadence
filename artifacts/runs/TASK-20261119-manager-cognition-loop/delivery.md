@@ -1,6 +1,6 @@
 contract_version: 1
 candidate_revision: 2
-candidate_digest: 由 task submit 按提交号封存（HEAD=eb3ac8b，base=d9c195f）
+candidate_digest: 68f9a53618c85dae22c79248bb4711d73b727d81eb83d260892ae881315c5b3b
 verify_commands: node _dev/verify.mjs --full; python .agents/gates/gate.py --ci --repo .
 not_run: none
 

@@ -7,7 +7,7 @@
 task_id: TASK-20261119-manager-cognition-loop
 contract_version: 1
 candidate_revision: 2
-candidate_digest: 由 task submit 封存（HEAD=eb3ac8b）
+candidate_digest: 68f9a53618c85dae22c79248bb4711d73b727d81eb83d260892ae881315c5b3b
 base_revision: d9c195f
 reviewer: Reviewer
 reviewer_context: reviewer-subagent-20261119-a2

@@ -68,7 +68,7 @@ body.admin-mode #nav{display:none}
 .acct-menu button{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:7px;
   padding:8px 9px;font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer}
 .acct-menu button:hover{background:#f1f5f9}
-body.admin-mode #exportBtn{display:none}
+body.admin-mode #exportBtn,body.admin-mode #reportBtn{display:none}
 /* 从账号菜单跳到「修改密码」时闪一下边框，让人知道落在了哪里 */
 .card.flash,.rule-card.flash{box-shadow:0 0 0 3px rgba(37,99,235,.18);transition:box-shadow .25s}
 .content{padding:18px 22px 70px;max-width:1320px;width:100%}
@@ -303,6 +303,13 @@ tbody tr:hover{background:#fafbfd}
 .modal .mb{padding:16px 18px}
 .modal .mf{padding:12px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;position:sticky;bottom:0;background:#fff}
 .mnote{margin-top:12px;background:#fff7ed;border:1px solid #fed7aa;color:#c2410c;border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.5}
+/* 工作报告：宽弹窗才装得下六个分区的预览，560px 会挤成一列竖条 */
+.modal.wide{width:900px}
+.rpt-kpi{background:#f8fafc;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13px;margin-bottom:12px}
+.rpt-sec{margin-bottom:12px}
+.rpt-sec h4{margin:0 0 5px;font-size:12.5px;color:var(--ink2);letter-spacing:.3px}
+.rpt-li{font-size:12.5px;line-height:1.7;padding:2px 0;border-bottom:1px dashed var(--line2)}
+.rpt-li:last-child{border-bottom:0}
 @keyframes mshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(2px)}}
 .modal.shake{animation:mshake .34s ease}
 .stage{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line2)}
@@ -635,6 +642,8 @@ tbody tr:hover{background:#fafbfd}
       <div class="spacer"></div>
       <span class="pill" id="workdayPill"></span>
       <span class="sync" id="syncPill"><i></i><span>连接中</span></span>
+      <button class="btn sm" id="reportBtn" data-act="open-report"
+        title="生成周/月工作报告草稿：按实际完成日期统计，预览后一键复制，粘贴出去前自己审一遍">工作报告</button>
       <button class="btn sm" id="exportBtn" data-act="export-tasks"
         title="导出我的任务（CSV，一行一个阶段；含直接负责与已承接的常规/专项）">导出 CSV</button>
       <button class="cv-chip" id="appVer" hidden title="查看更新记录"></button>

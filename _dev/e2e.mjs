@@ -3918,6 +3918,77 @@ async function main() {
   await shot('20b-intake-flash');
   await push('1001', { del: { tasks: [R1, R2, R3, R4] } });
 
+  /* --- 工作报告：周/月切换、完成口径=实际完成日、存量不混入、复制按钮 ---
+     边界日期放在「较晚区间起点的昨天」：它至多落进一个区间（两区间起点相同时两个都不落），
+     期望值由 Node 按同一口径独立算出，不跟页面商量。done_at 直改 DB 是夹具老化，
+     不是被测行为（被测的是：报告只认实际完成日期落没落在区间里）。 */
+  const PW = 't_e2e_rpt_both', PB = 't_e2e_rpt_edge', PO = 't_e2e_rpt_out', PL = 't_e2e_rpt_legacy', PS = 't_e2e_rpt_sub';
+  const PPEN = 't_e2e_rpt_pen', PACC = 't_e2e_rpt_acc';
+  await push('1012', { del: { tasks: [PW, PB, PO, PL, PPEN] } });
+  await push('1002', { del: { tasks: [PS] } });
+  await push('1003', { del: { tasks: [PACC] } });
+  const dow0 = new Date(T0 + 'T00:00:00Z').getUTCDay();
+  const wS = dAdd(T0, -((dow0 + 6) % 7));
+  const mS = T0.slice(0, 8) + '01';
+  const later = wS > mS ? wS : mS;
+  const dBoth = later, dEdge = dAdd(later, -1), dOut = dAdd(later, -40);
+  const inW = d => d >= wS && d <= T0, inM = d => d >= mS && d <= T0;
+  await pushJ('1012', { tasks: [
+    { id: PW, type: 'temp', title: 'E2E报两期间完成', ownerNo: '1012', assigneeNo: '1012', start: dBoth, end: dBoth, status: 'done', std: '交付评审通过' },
+    { id: PB, type: 'temp', title: 'E2E报边界完成', ownerNo: '1012', assigneeNo: '1012', start: dEdge, end: dEdge, status: 'done' },
+    { id: PO, type: 'temp', title: 'E2E报区间外完成', ownerNo: '1012', assigneeNo: '1012', start: dOut, end: dOut, status: 'done' },
+    { id: PPEN, type: 'assign', title: 'E2E报派发未接收', ownerNo: '1012', assigneeNo: '1002',
+      start: T0, end: dAdd(T0, 7), dueDate: dAdd(T0, 7), status: 'todo', intakeStatus: 'pending' }
+  ] });
+  execFileSync(process.execPath, ['--no-warnings', '-e',
+    `const{DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(${JSON.stringify(DB)});
+     db.prepare('UPDATE task SET done_at=? WHERE id=?').run('${dBoth}','${PW}');
+     db.prepare('UPDATE task SET done_at=? WHERE id=?').run('${dEdge}','${PB}');
+     db.prepare('UPDATE task SET done_at=? WHERE id=?').run('${dOut}','${PO}');
+     const now=new Date().toISOString();
+     db.prepare("INSERT OR REPLACE INTO task(id,owner_no,publisher_no,assignee_no,type,title,start_date,end_date,status,stages,created_at,updated_at,done_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)")
+       .run('${PL}','1012','1012','1012','temp','E2E报存量无日期','${dOut}','${dOut}','done','[]',now,now);`],
+    { cwd: ROOT });
+  /* 下属完成（1002 的专项，完成日=今天）+ 一条已接收的派发（走真实接收接口） */
+  await pushJ('1002', { tasks: [{ id: PS, type: 'special', title: 'E2E报下属完成', ownerNo: '1002', assigneeNo: '1002', start: T0, end: T0, status: 'done' }] });
+  await pushJ('1012', { tasks: [{ id: PACC, type: 'assign', title: 'E2E报派发已接收', ownerNo: '1012', assigneeNo: '1003',
+    start: T0, end: dAdd(T0, 7), dueDate: dAdd(T0, 7), status: 'todo', intakeStatus: 'pending' }] });
+  await act('/api/task/accept', { me: '1003', id: PACC });
+  await asUser('1012'); await nav('today');
+  await js(`document.querySelector('#reportBtn').click(); 'ok'`);
+  await sleep(400);
+  const rptOpen = await js(`({show: document.querySelector('#modalWrap').classList.contains('show'),
+    wide: document.querySelector('#modal').classList.contains('wide'), has: !!document.querySelector('#rptWrap')})`);
+  check('报告弹窗打开：宽版 + 预览区存在', rptOpen.show && rptOpen.wide && rptOpen.has, JSON.stringify(rptOpen));
+  const W1 = await txt('#rptWrap');
+  check('周报：区间标签 + 草稿标注 + 完成口径写在页面上',
+    W1.includes('本周') && W1.includes('草稿') && W1.includes('实际完成日期'), W1.slice(0, 120));
+  check('本期完成只含实际完成日在区间内的任务（两期间在内、区间外不在）',
+    W1.includes('E2E报两期间完成') && !W1.includes('E2E报区间外完成')
+      && W1.includes('达成标准：交付评审通过')
+      && W1.includes('E2E报边界完成') === inW(dEdge),
+    JSON.stringify({ edge: dEdge, inW: inW(dEdge) }));
+  check('无日期存量完成不混入列表，单列计数不编日期',
+    !W1.includes('E2E报存量无日期') && /另有 \d+ 项历史完成未记录实际完成日期/.test(W1), W1.slice(0, 200));
+  check('团队吞吐：下属完成数与派发接收率带口径标注',
+    W1.includes('派发接收率') && W1.includes('口径') && W1.includes('李明'), W1.slice(-200));
+  await shot('21-report-week');
+  await js(`document.querySelector('[data-act="rpt-period"][data-p="month"]').click(); 'ok'`);
+  await sleep(300);
+  const W2 = await txt('#rptWrap');
+  check('月报切换：预览变化且边界任务按区间归属出现/消失',
+    W2 !== W1 && W2.includes('本月') && W2.includes('E2E报两期间完成') && !W2.includes('E2E报区间外完成')
+      && W2.includes('E2E报边界完成') === inM(dEdge),
+    JSON.stringify({ edge: dEdge, inM: inM(dEdge), changed: W2 !== W1 }));
+  await shot('21b-report-month');
+  const copyBtn = await js(`(document.querySelector('#modal [data-act="modal-ok"]')||{}).textContent || ''`);
+  check('复制按钮存在（复制后弹窗保持打开供审核）', copyBtn.includes('复制'), copyBtn);
+  await js(`document.querySelector('[data-act="modal-cancel"]').click(); 'ok'`);
+  await sleep(200);
+  await push('1012', { del: { tasks: [PW, PB, PO, PL, PPEN] } });
+  await push('1002', { del: { tasks: [PS] } });
+  await push('1003', { del: { tasks: [PACC] } });
+
   /* --- 改密：旧密码失效、新密码可用、其它会话被吊销 --- */
   const otherSid = (await loginSid('1004')).sid;
   const chg = await apiAs('1004', '/api/password', { me: '1004', old: '1004', new: 'E2ePassw0rd' });

@@ -1943,6 +1943,134 @@ function openExport() {
   }, '导出');
   exportPreview();
 }
+
+/* ============ 工作报告（草稿） ============ */
+/* 周/月蒸馏产物：只从现有数据派生，不落库、不发送、不新开录入入口。
+   完成唯一口径 = 实际完成日期（任务 doneAt；有阶段的取叶子 doneAt 最大值），与导出一致；
+   存量已完成但没记录日期的，单列计数，绝不编日期。 */
+let rptPeriod = 'week';
+
+/* 任务的实际完成日期：和导出「完成日期」列同一算法（server.js 导出侧）。 */
+function effDoneAt(t) {
+  const lv = leavesOf(t.stages);
+  if (lv.length) {
+    const ds = lv.filter(s => s.done && s.doneAt).map(s => s.doneAt).sort();
+    return ds.length ? ds[ds.length - 1] : null;
+  }
+  return t.doneAt || null;
+}
+
+function reportData(period) {
+  const start = period === 'week' ? weekStart(TODAY) : monthStart(TODAY);
+  const end = TODAY;
+  const me = S.me.no;
+  const inRange = d => !!d && d >= start && d <= end;
+  /* 只算记在我名下的活：派出去的子专项（parentTaskId）、别人任务派生的镜像段（stageRef）不算我的 */
+  const mine = S.tasks.filter(t => t.ownerNo === me && !t.parentTaskId && !(t.stageRef && t.stageRef.taskId));
+  const doneList = [], legacy = [];
+  mine.forEach(t => {
+    if (t.status !== 'done') return;
+    const d = effDoneAt(t);
+    if (!d) legacy.push(t);
+    else if (inRange(d)) doneList.push({ t, d });
+  });
+  doneList.sort((a, b) => a.d < b.d ? 1 : -1);
+  const undone = mine.filter(t => t.status !== 'done');
+  const progress = undone.filter(t => leavesOf(t.stages).length)
+    .map(t => ({ t, p: taskProg(t) }));
+  const risks = undone.map(t => ({ t, r: dueRisk(t.end, false) })).filter(x => x.r)
+    .sort((a, b) => (b.r.cls === 'red') - (a.r.cls === 'red') || b.r.days - a.r.days);
+  const bucket = t => { const r = dueRisk(t.end, false); return r ? (r.kind === 'overdue' ? 0 : 1) : 2; };
+  const focus = [...undone].sort((a, b) => bucket(a) - bucket(b) || prioScore(b) - prioScore(a) || (a.end < b.end ? -1 : 1)).slice(0, 5);
+  const subs = (S.subs || []).map(s => ({
+    s,
+    done: S.tasks.filter(t => t.ownerNo === s.no && !t.parentTaskId && t.status === 'done' && inRange(effDoneAt(t))).length
+  }));
+  const teamDone = subs.reduce((a, x) => a + x.done, 0);
+  /* 派发接收率：我发布、指派给他人的任务（含已移交的）里，对方已接收的占比 */
+  const dispatched = S.tasks.filter(t => t.publisherNo === me && t.assigneeNo && t.assigneeNo !== me && !t.parentTaskId);
+  const acceptedN = dispatched.filter(t => t.ownerNo !== me || t.intakeStatus === 'accepted').length;
+  return { period, start, end, doneList, legacy, undone, progress, risks, focus, subs, teamDone,
+    dispatched: dispatched.length, accepted: acceptedN };
+}
+
+function renderReport() {
+  const D = reportData(rptPeriod);
+  const wrap = $('#rptWrap');
+  if (!wrap) return;
+  const pname = D.period === 'week' ? '本周' : '本月';
+  const sec = (h, body) => `<div class="rpt-sec"><h4>${h}</h4>${body || '<div class="mini">—</div>'}</div>`;
+  const line = (name, extra) => `<div class="rpt-li"><b>${esc(name)}</b>${extra ? `<span class="mini"> · ${extra}</span>` : ''}</div>`;
+  const pb = (p, on) => `<button class="btn sm ${on ? 'primary' : 'ghost'}" data-act="rpt-period" data-p="${p}">${p === 'week' ? '周报' : '月报'}</button>`;
+  const rate = D.dispatched ? Math.round(D.accepted / D.dispatched * 100) : 0;
+  wrap.innerHTML = `
+    <div class="split" style="margin-bottom:10px">${pb('week', D.period === 'week')}${pb('month', D.period === 'month')}
+      <span class="mini">${pname}：${fmt(D.start)} ~ ${fmt(D.end)}（周=周一起、月=1日起，止于今天）</span></div>
+    <div class="note" style="margin-bottom:12px">这是由工作台数据自动汇总的<b>草稿</b>，供审核修改后再对外使用；完成口径 = 实际完成日期。</div>
+    <div class="rpt-kpi">本期完成 <b>${D.doneList.length}</b> 项 · 未完成 <b>${D.undone.length}</b> 项 · 风险 <b>${D.risks.length}</b> 项 · 团队完成 <b>${D.teamDone}</b> 项</div>
+    ${sec('本期完成', D.doneList.map(x => line(x.t.title, `${fmt(x.d)} 完成${x.t.std ? ' · 达成标准：' + esc(x.t.std) : ''}`)).join(''))}
+    ${D.legacy.length ? `<div class="mini" style="margin:-6px 0 10px">另有 ${D.legacy.length} 项历史完成未记录实际完成日期，未计入（不编日期）。</div>` : ''}
+    ${sec('项目进展', D.progress.map(x => line(x.t.title, `进度 ${x.p}% · 总截止 ${fmt(x.t.end)}`)).join(''))}
+    ${sec('风险', D.risks.length ? D.risks.map(x => `<div class="rpt-li"><span class="tag ${x.r.cls}">${x.r.label}</span> <b>${esc(x.t.title)}</b><span class="mini"> · 截止 ${fmt(x.t.end)}</span></div>`).join('') : '<div class="mini">无（口径：逾期≥3天红、否则黄；临期≤3天黄）</div>')}
+    ${sec('下期重点', D.focus.map(t => line(t.title, `截止 ${fmt(t.end)}${prioLabel(t) ? ' · ' + prioLabel(t) : ''}`)).join(''))}
+    ${sec('团队吞吐', (D.subs.length ? D.subs.map(x => line(x.s.name, `本期完成 ${x.done} 项`)).join('') : '<div class="mini">暂无下属</div>') +
+      `<div class="rpt-li">派发接收率 <b>${rate}%</b><span class="mini"> · 已接收 ${D.accepted} / 共 ${D.dispatched}（口径：我发布并指派给他人的任务）</span></div>`)}
+    <div class="mini" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:8px">口径：完成 = 实际完成日期（任务完成日；有阶段的取叶子阶段完成日最大值），与导出一致。风险 = 逾期≥3天红、否则黄；临期≤3天黄。复制后请先审一遍再发。</div>`;
+}
+
+/* 复制用的是纯文本版：粘进微信/邮件不会带一堆标签 */
+function reportText(D) {
+  const pname = D.period === 'week' ? '本周' : '本月';
+  const L = [];
+  L.push(`${pname}报告（${D.start} ~ ${D.end}）· 草稿供审核`);
+  L.push(`完成 ${D.doneList.length} · 未完成 ${D.undone.length} · 风险 ${D.risks.length} · 团队完成 ${D.teamDone}`);
+  L.push('', '【本期完成】');
+  D.doneList.forEach(x => L.push(`- ${x.t.title}（${x.d} 完成${x.t.std ? '；达成标准：' + x.t.std : ''}）`));
+  if (!D.doneList.length) L.push('- （无）');
+  if (D.legacy.length) L.push(`- 另有 ${D.legacy.length} 项历史完成未记录实际完成日期，未计入`);
+  L.push('', '【项目进展】');
+  D.progress.forEach(x => L.push(`- ${x.t.title}：${x.p}%（总截止 ${x.t.end}）`));
+  if (!D.progress.length) L.push('- （无）');
+  L.push('', '【风险】');
+  D.risks.forEach(x => L.push(`- ${x.r.label}：${x.t.title}（截止 ${x.t.end}）`));
+  if (!D.risks.length) L.push('- 无');
+  L.push('', '【下期重点】');
+  D.focus.forEach(t => L.push(`- ${t.title}（截止 ${t.end}${prioLabel(t) ? '，' + prioLabel(t) : ''}）`));
+  if (!D.focus.length) L.push('- （无）');
+  L.push('', '【团队吞吐】');
+  D.subs.forEach(x => L.push(`- ${x.s.name}：本期完成 ${x.done} 项`));
+  if (!D.subs.length) L.push('- 暂无下属');
+  L.push(`- 派发接收率：${D.dispatched ? Math.round(D.accepted / D.dispatched * 100) : 0}%（已接收 ${D.accepted} / 共 ${D.dispatched}）`);
+  L.push('', '口径：完成=实际完成日期（有阶段取叶子最大值）；周=周一起、月=1日起，止于今天；风险=逾期≥3天红、否则黄，临期≤3天黄。');
+  return L.join('\n');
+}
+
+function openReport() {
+  openModal('工作报告（草稿）', '<div id="rptWrap"></div>', () => {
+    copyReport();
+    return false;   /* 复制完不关弹窗：人还要对着预览核一遍 */
+  }, '复制报告');
+  $('#modal').classList.add('wide');
+  renderReport();
+}
+async function copyReport() {
+  const txt = reportText(reportData(rptPeriod));
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast('报告已复制，粘贴后可修改');
+  } catch (e) {
+    /* http 环境或权限不足时剪贴板 API 会拒：退回选中复制，别让人白点 */
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.cssText = 'position:fixed;left:-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { }
+    ta.remove();
+    toast(ok ? '报告已复制，粘贴后可修改' : '复制失败，请在预览里手动全选复制');
+  }
+}
 /* ============ 任务详情（整页，不用抽屉） ============ */
 /* 左抽屉只有 460px 宽，一列控件往下堆；管理者点开一条任务想看的是「到哪了、卡在哪」，
    不是一列要填的表单。所以改成整页：抬头先给进度，左边看阶段，右边才是字段；
@@ -2444,6 +2572,7 @@ function tryCloseModal() {
 function closeModal() {
   $('#modalWrap').classList.remove('show');
   $('#modal').classList.remove('shake');
+  $('#modal').classList.remove('wide');
   const tip = $('#modalNote'); if (tip) tip.remove();
   clearTimeout(nudgeTimer);
   modalSnap = '';
@@ -3246,6 +3375,13 @@ document.addEventListener('click', e => {
     case 'export-tasks':
       /* 先开范围选择框；真正下载仍走 fetch，才能区分「会话过期」和「导出成功」 */
       openExport();
+      break;
+    case 'open-report':
+      openReport();
+      break;
+    case 'rpt-period':
+      rptPeriod = el.dataset.p === 'month' ? 'month' : 'week';
+      renderReport();
       break;
     case 'exp-all': {
       const f = $('#expFrom'), t = $('#expTo');

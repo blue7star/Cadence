@@ -3815,6 +3815,63 @@ async function main() {
     tsLegacy.status === 'done' && tsLegacy.doneAt === null, JSON.stringify({ status: tsLegacy.status, doneAt: tsLegacy.doneAt }));
   await push('1012', { del: { tasks: [TSID, TSL] } });
 
+  /* --- 今日待办：等你决策行 + 风险重排 + 重点标记 ---
+     决策项从承接台派生到首屏（不新增录入）；排序=未完成先→逾期→临期≤3天→优先级/时间；
+     合并序列前 3 条未完成标重点；阈值口径写在 UI 上。 */
+  const dAdd = (s, n) => { const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m - 1, d + n);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`; };
+  const DEC_A = 't_e2e_dec_assign', DEC_S = 't_e2e_dec_stage';
+  const OV = 't_e2e_dec_overdue', SOON = 't_e2e_dec_soon', NORM = 't_e2e_dec_normal', DN = 't_e2e_dec_done';
+  await push('1012', { del: { tasks: [OV, SOON, NORM, DN, 'nt_' + DEC_S + '_z1'] } });
+  await push('1001', { del: { tasks: [DEC_A, DEC_S] } });
+  await pushJ('1001', { tasks: [
+    { id: DEC_A, type: 'assign', title: 'E2E决策整件事', ownerNo: '1001', assigneeNo: '1012',
+      start: dAdd(T0, -2), end: dAdd(T0, 5), dueDate: dAdd(T0, 5), status: 'todo', intakeStatus: 'pending', std: '输出评审稿' },
+    /* 待加入形状（whoAt 已打、joinedAt 空）：与演示 s3b 同。
+       走 dispatch 会清 whoAt 并落成 pending 子专项（进 S.intake），测不到 stageIntake 这条路。 */
+    { id: DEC_S, type: 'special', title: 'E2E决策分段', ownerNo: '1001', assigneeNo: '1001',
+      start: dAdd(T0, -1), end: dAdd(T0, 6), status: 'todo',
+      stages: [
+        { id: 'z0', pid: null, name: '整段', start: dAdd(T0, -1), end: dAdd(T0, 6), done: false },
+        { id: 'z1', pid: 'z0', name: '分给1012那段', who: '1012', whoAt: new Date().toISOString(), start: T0, end: dAdd(T0, 4), done: false }
+      ] }
+  ] });
+  /* 逾期 5 天但优先级低（P3）：必须排在临期/普通之前——桶优先于优先级 */
+  await pushJ('1012', { tasks: [
+    { id: OV, type: 'temp', title: 'E2E逾期五天', ownerNo: '1012', assigneeNo: '1012', start: dAdd(T0, -6), end: dAdd(T0, -5), status: 'todo', imp: 1, urg: 1 },
+    { id: SOON, type: 'temp', title: 'E2E临期两天', ownerNo: '1012', assigneeNo: '1012', start: T0, end: dAdd(T0, 2), status: 'todo', imp: 3, urg: 3 },
+    { id: NORM, type: 'temp', title: 'E2E普通十天', ownerNo: '1012', assigneeNo: '1012', start: T0, end: dAdd(T0, 10), status: 'todo', imp: 3, urg: 3 },
+    { id: DN, type: 'temp', title: 'E2E已完成沉底', ownerNo: '1012', assigneeNo: '1012', start: T0, end: T0, status: 'done' }
+  ] });
+  await asUser('1012'); await nav('today');
+  const dec = await js(`(function(){ const el = document.querySelector('#todayDecision'); if (!el) return null;
+    return { txt: el.innerText, accept: !!el.querySelector('[data-act="intake-accept"][data-id="${DEC_A}"]'),
+      go: !!el.querySelector('[data-act="go"][data-view="intake"]') }; })()`);
+  check('今日首屏「等你决策」：整件事带接收、分段带去承接台',
+    !!dec && dec.txt.includes('E2E决策整件事') && dec.txt.includes('E2E决策分段') && dec.accept && dec.go,
+    JSON.stringify(dec));
+  const rows = await js(`[...document.querySelectorAll('#view .tlist .trow')].map(r => ({
+    key: r.dataset.key, done: r.classList.contains('done'), hot: !!r.querySelector('.tag.hot') }))`);
+  const idx = k => rows.findIndex(r => r.key === k + '|');
+  check('今日重排：逾期（低优先级）排在临期/普通之前，完成沉底',
+    idx(OV) >= 0 && idx(OV) < idx(SOON) && idx(SOON) < idx(NORM) && idx(NORM) < idx(DN),
+    JSON.stringify({ ov: idx(OV), soon: idx(SOON), norm: idx(NORM), dn: idx(DN) }));
+  const unfin = rows.filter(r => !r.done);
+  check('合并序列前 3 条未完成标「重点」，第 4 条不标',
+    unfin.length >= 4 && unfin.slice(0, 3).every(r => r.hot) && !unfin[3].hot,
+    JSON.stringify(unfin.slice(0, 5)));
+  const ovTag = await js(`(function(){ const r = [...document.querySelectorAll('#view .tlist .trow')].find(x => x.dataset.key === '${OV}|');
+    const t = r && r.querySelector('.tag.red'); return t ? t.textContent : ''; })()`);
+  const soonTag = await js(`(function(){ const r = [...document.querySelectorAll('#view .tlist .trow')].find(x => x.dataset.key === '${SOON}|');
+    const t = r && r.querySelector('.tag.warn'); return t ? t.textContent : ''; })()`);
+  check('逾期≥3天标红写天数、临期≤3天标黄写剩余（口径显式）',
+    ovTag === '已逾期 5 天' && soonTag === '剩 2 天', JSON.stringify({ ovTag, soonTag }));
+  const hintTxt = await js(`document.querySelector('#view .card-h').innerText`);
+  check('今日 hint 写明排序与重点规则', hintTxt.includes('逾期') && hintTxt.includes('临期≤3天') && hintTxt.includes('重点'), hintTxt);
+  await shot('19-today-decision');
+  await push('1012', { del: { tasks: [OV, SOON, NORM, DN, 'nt_' + DEC_S + '_z1'] } });
+  await push('1001', { del: { tasks: [DEC_A, DEC_S] } });
+
   /* --- 改密：旧密码失效、新密码可用、其它会话被吊销 --- */
   const otherSid = (await loginSid('1004')).sid;
   const chg = await apiAs('1004', '/api/password', { me: '1004', old: '1004', new: 'E2ePassw0rd' });

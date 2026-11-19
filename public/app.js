@@ -488,6 +488,52 @@ function sortOcc(list) {
   });
 }
 const todayTasks = () => sortOcc(occOn(TODAY, 'all'));
+/* 逾期结转：过了截止还没做完的活，不能因为日期过了就从今日列表消失——
+   今日待办把它结转到今天直到做完；日历仍按日期铺条目，各管各的。
+   暂缓的不结转：那是人主动按下的暂停，不是漏掉的活。 */
+function overdueCarry() {
+  const base = occOn(TODAY, 'all');
+  const seen = new Set(base.map(o => o.t.id + '|' + (o.step ? o.si : '')));
+  const out = [...base];
+  S.tasks.forEach(t => {
+    if (!isMineTask(t) || t.status === 'done' || t.status === 'paused') return;
+    const stages = t.stages || [];
+    if (stages.length) {
+      stages.forEach((s, i) => {
+        if (hasKids(stages, s) || s.done) return;
+        const end = s.end || s.date;
+        if (!end || end >= TODAY) return;
+        const k = t.id + '|' + i;
+        if (!seen.has(k)) { seen.add(k); out.push({ t, step: s, si: i }); }
+      });
+      return;
+    }
+    if (!t.end || t.end >= TODAY) return;
+    const k = t.id + '|';
+    if (!seen.has(k)) { seen.add(k); out.push({ t, step: null, si: -1 }); }
+  });
+  return out;
+}
+/* 今日视图专用重排：未完成先 → 逾期 → 临期≤3天 → 优先级/时间。
+   日历右栏仍走 sortOcc（todayTasks）——两个视图各管各的顺序，互不影响。 */
+function sortToday(list) {
+  const bucket = o => {
+    const done = o.step ? !!o.step.done : o.t.status === 'done';
+    if (done) return 3;
+    const r = dueRisk(o.step ? (o.step.end || o.step.date || o.t.end) : o.t.end, false);
+    return r ? (r.kind === 'overdue' ? 0 : 1) : 2;
+  };
+  return [...list].sort((a, b) => {
+    const ba = bucket(a), bb = bucket(b);
+    if (ba !== bb) return ba - bb;
+    const pa = prioScore(a.t), pb = prioScore(b.t);
+    if (pb !== pa) return pb - pa;
+    const ta = (a.step && a.step.time) || a.t.time || '99';
+    const tb = (b.step && b.step.time) || b.t.time || '99';
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a.t.start < b.t.start ? -1 : 1;
+  });
+}
 
 function sortTasks(list) {
   return [...list].sort((a, b) => {
@@ -729,6 +775,18 @@ const taskProg = t => {
   return t.status === 'done' ? 100 : t.status === 'doing' ? 50 : 0;
 };
 const overdue = t => t.status !== 'done' && t.end < TODAY;
+/* 全 UI 统一的风险口径（显式写在界面上）：逾期≥3天红、否则黄；临期≤3天黄。
+   今日列表、承接台风险条、报告共用这一个函数——同一份数据不做两套渲染。 */
+function dueRisk(end, done) {
+  if (done || !end) return null;
+  if (end < TODAY) {
+    const n = diffDays(TODAY, end);
+    return { cls: n >= 3 ? 'red' : 'warn', label: `已逾期 ${n} 天`, days: n, kind: 'overdue' };
+  }
+  const n = diffDays(end, TODAY);
+  if (n <= 3) return { cls: 'warn', label: n === 0 ? '今天到期' : `剩 ${n} 天`, days: n, kind: 'soon' };
+  return null;
+}
 
 /* ============ 通用组件 ============ */
 /* 发布人：这件事最开始是谁发起的（publisher_no 永不改），和「承接人」是两回事——
@@ -761,7 +819,7 @@ function qStatusHTML(t, step) {
     ['todo', 'doing', 'paused', 'done'].map(k => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${ST[k].name}</option>`).join('') +
     `</select>`;
 }
-function taskRow(t, step, si) {
+function taskRow(t, step, si, hot) {
   const key = `${t.id}|${step ? si : ''}`;
   const done = step ? step.done : t.status === 'done';
   const delay = !step && t.auto && t.planDate && t.planDate !== t.start;
@@ -772,7 +830,7 @@ function taskRow(t, step, si) {
   const parentTag = stepName && stepName !== t.title ? `<span class="tag parent">${esc(t.title)}</span>` : '';
   const spanFrom = step ? (step.start || step.date || t.start) : t.start;
   const spanTo = step ? (step.end || step.date || t.end) : t.end;
-  const late = step ? (!step.done && spanTo < TODAY) : overdue(t);
+  const risk = dueRisk(spanTo, done);
   const who = (t.assigneeNo && t.assigneeNo !== S.me.no) ? nameOf(t.assigneeNo) : '';
   const pub = pubName(t);
   /* 有状态下拉的普通任务不再重复写一遍状态；常规实例写「节点进度」 */
@@ -784,8 +842,9 @@ function taskRow(t, step, si) {
       <div class="t"><b>${esc(title)}</b>${typeChip(t)}${parentTag}
         ${stText}
         ${prioBadge(t)}
+        ${hot ? '<span class="tag hot" title="今日合并序列前 3 条未完成">重点</span>' : ''}
         ${delay ? '<span class="tag" title="按规则调整过日期">日期已调整</span>' : ''}
-        ${late ? '<span class="tag red">已逾期</span>' : ''}</div>
+        ${risk ? `<span class="tag ${risk.cls}" title="口径：逾期≥3天红、否则黄；临期≤3天黄">${risk.label}</span>` : ''}</div>
       <div class="meta">
         <span>${time ? time + ' · ' : ''}${spanFrom === spanTo ? fmt(spanFrom) : fmt(spanFrom) + ' → ' + fmt(spanTo)}</span>
         ${pub ? `<span class="pubm" title="发布人：这条活由他发起，总截止由他定">${esc(pub)} 发布</span>` : ''}
@@ -841,8 +900,22 @@ function viewToday() {
   if (quickDate && quickDate < TODAY) quickDate = '';
   const qd = quickDate || TODAY;
   const mine = S.tasks.filter(t => isMineTask(t) && t.end >= addDays(TODAY, -30));
-  const list = todayTasks();
+  const list = sortToday(overdueCarry());
   const doneN = list.filter(o => o.step ? o.step.done : o.t.status === 'done').length;
+  /* 等你决策：承接台里「待我接收/待加入」的决策项提到首屏——派生展示，不新增录入。
+     整件事给接收按钮（接收=所有权转移），分段的给跳转承接台（加入要选段，不在这里代选）。 */
+  const dec = [];
+  (S.intake || []).forEach(i => dec.push({ kind: 'intake', i }));
+  (S.stageIntake || []).forEach(g => dec.push({ kind: 'stage', g }));
+  const decShow = dec.slice(0, 3), decRest = dec.length - decShow.length;
+  /* 合并序列前 3 条未完成标「重点」：只标未完成，完成的占位不算 */
+  let hotN = 0;
+  const rowsHtml = list.map(o => {
+    const done = o.step ? o.step.done : o.t.status === 'done';
+    const hot = !done && hotN < 3;
+    if (!done) hotN++;
+    return taskRow(o.t, o.step, o.si, hot);
+  }).join('');
   const cnt = { todo: 0, doing: 0, done: 0, paused: 0 };
   mine.filter(t => t.type !== 'routine').forEach(t => cnt[t.status] = (cnt[t.status] || 0) + 1);
   const soon = sortTasks(mine.filter(t => t.type !== 'routine' && t.status !== 'done' && t.end >= TODAY && diffDays(t.end, TODAY) <= 3));
@@ -857,8 +930,17 @@ function viewToday() {
           <h2>${fmtFull(TODAY)}</h2>
           <span class="hint">${isWorkday(TODAY) ? '工作日' : '非工作日'} · 今日待办 ${doneN}/${list.length}</span>
           <div class="spacer"></div>
-          <span class="mini">按优先级与时间排序</span>
+          <span class="mini" title="口径：逾期≥3天红、否则黄；临期≤3天黄">未完成在前：逾期 → 临期≤3天 → 优先级/时间 · 前3条未完成标「重点」</span>
         </div>
+        ${dec.length ? `<div class="decision" id="todayDecision">
+          <div class="decision-h">等你决策<span class="mini">接收/加入后才进你的待办</span></div>
+          ${decShow.map(d => d.kind === 'intake'
+            ? `<div class="kv"><span>${esc(d.i.title)} · ${esc(d.i.from)} 发布 · ${fmt(d.i.due)} 前</span>
+              <b><button class="btn primary sm" data-act="intake-accept" data-id="${d.i.id}">接收</button></b></div>`
+            : `<div class="kv"><span>${esc(d.g.task.title)} · ${esc(d.g.from)} 分给你 ${d.g.stages.length} 段</span>
+              <b><button class="btn sm ghost" data-act="go" data-view="intake">去承接台</button></b></div>`).join('')}
+          ${decRest > 0 ? `<div class="mini dec-more">还有 ${decRest} 项 <a href="#" data-act="go" data-view="intake">去承接台处理</a></div>` : ''}
+        </div>` : ''}
         <form class="split" id="quickForm" style="margin-bottom:10px">
           <input id="qTitle" class="q-title" placeholder="回车直接建，按钮填细节…"/>
           <span class="q-date ${qd !== TODAY ? 'future' : ''}" data-act="qdate-open" title="哪一天做">
@@ -876,7 +958,7 @@ function viewToday() {
           <button class="btn primary" type="button" data-act="qdetail" title="打开完整表单：填任务类型、优先级、分类、达成标准；回车则按默认直接建">+ 临时任务…</button>
         </form>
         <div class="tlist">
-          ${list.length ? list.map(o => taskRow(o.t, o.step, o.si)).join('') : '<div class="empty">今天还没有安排，先加一条临时任务？</div>'}
+          ${list.length ? rowsHtml : '<div class="empty">今天还没有安排，先加一条临时任务？</div>'}
         </div>
       </div>
 

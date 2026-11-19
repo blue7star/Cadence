@@ -132,11 +132,22 @@ body.admin-mode #exportBtn{display:none}
 .tag.parent{background:#fff;color:#6b7a90;border-color:#e7ebf1;max-width:190px;overflow:hidden;text-overflow:ellipsis;display:inline-block}
 /* 发布人：比状态标签弱一档——它是背景信息，不是要你马上处理的状态 */
 .tag.pub{background:#f7f9fc;color:#5d6b80;border-color:#e2e8f1}
+/* 重点：今日合并序列前 3 条未完成。实心蓝=注意力标记，与红/黄风险色语义分开 */
+.tag.hot{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
 .trow .meta .pubm{color:var(--ink2)}
 .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
 
 /* ---------- task rows ---------- */
 .tlist{display:flex;flex-direction:column}
+/* 等你决策：承接台决策项在今日首屏的派生展示，浅琥珀底与风险条同族 */
+.decision{border:1px solid #f6e3bb;background:#fffaf0;border-radius:10px;padding:8px 12px;margin-bottom:10px}
+.decision-h{font-size:12.5px;font-weight:600;color:#a16207;display:flex;gap:8px;align-items:center;margin-bottom:2px}
+.decision-h .mini{font-weight:400}
+.decision .kv{border-bottom-color:#f3e8cf}
+.decision .kv span{white-space:normal;color:var(--ink2)}
+.dec-more{padding-top:5px}
+.dec-more a{color:#1d4ed8;text-decoration:none}
+.dec-more a:hover{text-decoration:underline}
 .trow{display:flex;gap:10px;align-items:flex-start;padding:10px 6px;border-bottom:1px dashed var(--line2);position:relative}
 .trow:last-child{border-bottom:0}
 .trow .bar{position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px}

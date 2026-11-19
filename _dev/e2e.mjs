@@ -3778,6 +3778,43 @@ async function main() {
 
   await apiAs('1012', '/api/sync', { me: '1012', del: { tasks: ['t_e2e_export', 't_e2e_export_done'] } });
 
+  /* --- state 只读时间戳：doneAt/createdAt 只读暴露，sync 写不回 ---
+     完成统计唯一口径 = 实际完成日期；等待时长由 createdAt 派生。
+     这两个字段服务端说了算：客户端夹带进 /api/sync 也不许改库值（直查 DB 对账）。 */
+  const TSID = 't_e2e_ts_readonly';
+  await push('1012', { del: { tasks: [TSID] } });
+  await pushJ('1012', { tasks: [{ id: TSID, type: 'temp', title: 'E2E只读时间戳',
+    ownerNo: '1012', assigneeNo: '1012', start: '2026-11-18', end: '2026-11-18', status: 'todo' }] });
+  const tsDb0 = dbGet('SELECT created_at,done_at FROM task WHERE id=?', TSID) || {};
+  const tsTask = ((await stateAs('1012')).tasks || []).find(t => t.id === TSID) || {};
+  check('state：任务暴露只读 doneAt/createdAt，与库值一致',
+    'doneAt' in tsTask && 'createdAt' in tsTask && tsTask.createdAt === tsDb0.created_at && tsTask.doneAt === null,
+    JSON.stringify({ doneAt: tsTask.doneAt, createdAt: tsTask.createdAt, db: tsDb0 }));
+  await act('/api/sync', { me: '1012', tasks: [{ id: TSID, status: 'done' }] });
+  const tsDb1 = dbGet('SELECT created_at,done_at FROM task WHERE id=?', TSID) || {};
+  await apiAs('1012', '/api/sync', { me: '1012', tasks: [{ id: TSID, status: 'done',
+    doneAt: '2020-01-01', createdAt: '2020-01-01T00:00:00.000Z' }] });
+  const tsDb2 = dbGet('SELECT created_at,done_at FROM task WHERE id=?', TSID) || {};
+  check('sync 夹带 doneAt/createdAt 不改库值（服务端说了算）',
+    tsDb2.done_at === tsDb1.done_at && tsDb2.created_at === tsDb0.created_at,
+    JSON.stringify({ before: tsDb1, after: tsDb2 }));
+  const tsTask2 = ((await stateAs('1012')).tasks || []).find(t => t.id === TSID) || {};
+  check('state：doneAt 反映实际完成日期', tsTask2.doneAt === tsDb1.done_at,
+    JSON.stringify({ state: tsTask2.doneAt, db: tsDb1.done_at }));
+  /* 存量形状：已完成但没有 done_at —— state 暴露 null，不编日期 */
+  const TSL = 't_e2e_ts_legacy';
+  await push('1012', { del: { tasks: [TSL] } });
+  execFileSync(process.execPath, ['--no-warnings', '-e',
+    `const{DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(${JSON.stringify(DB)});
+     const now=new Date().toISOString();
+     db.prepare("INSERT OR REPLACE INTO task(id,owner_no,publisher_no,assignee_no,type,title,start_date,end_date,status,stages,created_at,updated_at,done_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)")
+       .run('${TSL}','1012','1012','1012','temp','E2E旧已完成无日期','2026-11-18','2026-11-18','done','[]',now,now);`],
+    { cwd: ROOT });
+  const tsLegacy = ((await stateAs('1012')).tasks || []).find(t => t.id === TSL) || {};
+  check('存量已完成无 done_at：state 暴露 null，不编日期',
+    tsLegacy.status === 'done' && tsLegacy.doneAt === null, JSON.stringify({ status: tsLegacy.status, doneAt: tsLegacy.doneAt }));
+  await push('1012', { del: { tasks: [TSID, TSL] } });
+
   /* --- 改密：旧密码失效、新密码可用、其它会话被吊销 --- */
   const otherSid = (await loginSid('1004')).sid;
   const chg = await apiAs('1004', '/api/password', { me: '1004', old: '1004', new: 'E2ePassw0rd' });

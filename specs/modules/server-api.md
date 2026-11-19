@@ -12,6 +12,7 @@ paths: server.js
 - 导出：`GET /api/export/tasks.csv[?from=YYYY-MM-DD&to=YYYY-MM-DD][&preview=1]`，只导会话本人直接负责/已承接的常规、专项与临时任务；一行一阶段（临时任务无阶段，整条占一行、阶段列留空），UTF-8 BOM + `\r\n`。27 列，末尾两列 `父任务编号` / `父任务阶段编号`（0.11.0）：子专项行填、顶层行空、续行留空；被派发阶段的「阶段负责人/阶段完成/阶段完成日」读子专项（派生）。第 14 列「完成日期」：有阶段任务取叶子阶段 `doneAt` 最大值；无阶段任务取 `task.done_at`（0.14.0），存量无值则留空。
   - 时间范围（0.16.0）：`from`/`to` 可单独或同时给，空 = 全部；无阶段任务按任务起止、有阶段任务按每段起止判断**相交**，相交即整段导出（日期不裁剪）；有阶段任务只导出相交的段，任务级列只在第一条输出行（R2）——不重复、不丢行；一段都不相交整条不导；无日期任务在设了范围时不导。`from > to` 或日期格式非法返回 400。`preview=1` 返回 `{ok, rows, tasks, from, to}`，不下发 CSV。
 - `GET /api/state` 的 `stages[].child`（0.16.0）额外带 `stages`：子专项自己的阶段节点（id/pid/name/start/end/done），**不带**这些节点的 `child`，即上级最多透视一层。反例：e2e 9.9d。
+- `GET /api/state` 的任务行带只读时间戳 `doneAt`（= `task.done_at`，实际完成日期，无值 null）与 `createdAt`（= `task.created_at`）。完成统计唯一口径 = 实际完成日期；等待时长由 `createdAt` 派生。存量已完成但无 `done_at` 的行暴露 null，不编日期。反例：e2e「state 只读时间戳」节。
 
 ## 不变量
 - **身份只来自会话**：所有接口先过 `sid` cookie 的会话门，`me` 与会话不符 403、无会话 401；不接受「按请求里的 me 当身份」。导出因此没有「导别人」的口子。
@@ -20,6 +21,7 @@ paths: server.js
 - **管理账号是独立身份**：`admin` 走 `/api/login` 的独立分支，会话门不查 `emp.active`，改查 `admin_auth` 是否还在；它不进花名册、不参与业务数据，改密前除 `/api/password`、`/api/logout` 外一律 403。**初始口令固定为 `123456`（2026-11-17 起，取代随机生成）**：`must_change=1`（含行不存在）时启动幂等对齐到 `123456` 并把固定口令打印到启动日志；`must_change=0` 时启动不写库、不打印，重启保留用户改后的密码，绝不重置回 `123456`。
 - **sync 只接受 `owner_no=我` 的行**；请求缺的字段沿用库值；`errors` 非空前端必须原话告诉人。
 - **无阶段任务的完成日期由服务端记录**（0.14.0）：`upsertTask` 对无阶段任务在 `status` 迁移时维护 `done_at`——`→ done` 写当天、`done → done` 保留原值、`done → 非 done` 置空；请求体里的任何完成日期一律忽略。反例：e2e「临时任务完成落库且导出同值」「取消完成清空」「存量已完成行导出留空」。
+- **`doneAt`/`createdAt` 是只读字段**：`stateFor` 只读暴露；`upsertTask` 忽略请求体里的这两个字段——`done_at` 只由服务端状态迁移写，`created_at` 只在 INSERT 时写。客户端 sync 夹带不改库值。反例：e2e「sync 夹带 doneAt/createdAt 不改库值」。
 - **常规规则的周期只有 `day/week/month/year`**：`upsertRule` 用白名单判定，未知周期整条拒收并进 `errors`（不再静默落进月分支）；年规则每个节点必须有 `monthNo`（1-12）与 `day`（1-31），缺了同样拒收。反例：e2e 7.4b「服务端拒收未知周期与缺月日的年规则」。
 - 接收看 `assignee_no`、派发/撤回/改派看 `owner_no`、加入待办与勾选看 `stages[].who`（须已派发）。**勾选只认这一段的责任人**；承接人对别人负责的段只读，`who` 为空（承接人自己做）时才由承接人勾。已派成子专项的段（含一级段直接挂的）没有自己的勾选权，一律按「这一段由别人负责，只有他能勾完成」拒。叶子 = **没有更细阶段的那一段**（`stageLeaves`），不再要求 `pid` 非空——整段派一人时一级段自己就是叶子。
 - **可见性六来源**缺一即「派完就断线」：我名下 ∪ 指派给我 ∪ 我发布 ∪ 下属常规/专项 ∪ 我负责某段（须 `whoAt` 非空）∪ 我作为知情人（只读）。子任务责任人挂在 `stages` JSON，SQL 过滤不到，整表取回再筛。
@@ -64,3 +66,4 @@ paths: server.js
 | TASK-20261118-stage-overlap-and-create-who | 见 git | — | 0.15.0：按用户口径删除「同层阶段不得相交」（INV-1）——并行任务允许同时段各干一段，前后端都不再拒绝/提示；新增「单段结束早于开始」服务端拒绝点；INV-2/INV-3 保持（子段落父窗口、周期=包络 min→max）；发布弹窗/添加阶段/加子任务三处选人后复用既有 dispatch 通道派成待接收 |
 | TASK-20261118-perspective-export-range | 见 git | — | 0.16.0：`stages[].child` 增加子专项阶段计划（一层，只读，不带下一层 child）；导出支持 `from/to/preview`，相交即整段、按段过滤、不重复、`from>to` 400 |
 | TASK-20261118-flatten-dispatch-mirror | 见 git | — | 0.16.1：`dispatch{topStageId\|topIndex}` 落点改为一阶阶段本身，不再补同名同起止的二级节点（INV-7）；`undispatch` 撤一级段只删子专项（INV-6 重写）；叶子定义改为 `stageLeaves`（无更细阶段即叶子），状态汇总、勾选与撤回都按新叶子算；`migrateFlattenDispatch` 幂等迁移老 `auto` 段 |
+| TASK-20261119-manager-cognition-loop | 见 git | — | 批1：`stateFor` 任务行新增只读 `doneAt`/`createdAt`（完成统计唯一口径=实际完成日期；等待时长派生依据）；写侧不变——sync 夹带不落库，存量无 `done_at` 暴露 null 不编日期 |

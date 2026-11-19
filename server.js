@@ -712,6 +712,10 @@ function stateFor(meNo) {
       routineId: r.routine_id || null, planDate: r.plan_date || null,
       sourceId: r.source_id || null, detached: !!r.detached,
       intakeStatus: r.intake_status || null, auto: !!r.routine_id,
+      /* 只读时间戳：doneAt = 实际完成日期（完成统计的唯一口径），
+         createdAt = 创建时间（承接台「等待时长」的派生依据）。
+         写侧服务端说了算（upsertTask）：客户端 sync 夹带这两个字段不会落库。 */
+      doneAt: r.done_at || null, createdAt: r.created_at || null,
       /* 名单只给这条任务的经手人看：知情人能看到自己「被告知过」，看不到「还有谁被告知」——
          那是别人的社交关系，不是项目进度。 */
       observers: (r.owner_no === meNo || r.assignee_no === meNo) ? (obsMap[r.id] || []) : [],

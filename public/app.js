@@ -3493,7 +3493,8 @@ document.addEventListener('click', e => {
       }
       break;
     }
-    case 'go': view = el.dataset.view; render(); break;
+    /* preventDefault：决策块里「去承接台处理」是 <a href="#">，不拦会往地址栏塞一个 # */
+    case 'go': e.preventDefault(); view = el.dataset.view; render(); break;
     case 'open': openTaskPage(id); break;
     /* 日历上的卡片：定位到右侧当天清单，让人就地改状态；详情在那一行点 */
     case 'cal-focus': {

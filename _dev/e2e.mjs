@@ -3850,22 +3850,32 @@ async function main() {
   check('今日首屏「等你决策」：整件事带接收、分段带去承接台',
     !!dec && dec.txt.includes('E2E决策整件事') && dec.txt.includes('E2E决策分段') && dec.accept && dec.go,
     JSON.stringify(dec));
+  /* 非工作日 occOn 不铺区间项（SOON/NORM 是跨天区间，周末/节假日根本不出行）——
+     排序/重点标/临期黄标只在工作日断言；逾期结转与完成沉底任何日子都必须成立。 */
+  const isWkDay = await js('isWorkday(TODAY)');
   const rows = await js(`[...document.querySelectorAll('#view .tlist .trow')].map(r => ({
     key: r.dataset.key, done: r.classList.contains('done'), hot: !!r.querySelector('.tag.hot') }))`);
   const idx = k => rows.findIndex(r => r.key === k + '|');
-  check('今日重排：逾期（低优先级）排在临期/普通之前，完成沉底',
-    idx(OV) >= 0 && idx(OV) < idx(SOON) && idx(SOON) < idx(NORM) && idx(NORM) < idx(DN),
-    JSON.stringify({ ov: idx(OV), soon: idx(SOON), norm: idx(NORM), dn: idx(DN) }));
-  const unfin = rows.filter(r => !r.done);
-  check('合并序列前 3 条未完成标「重点」，第 4 条不标',
-    unfin.length >= 4 && unfin.slice(0, 3).every(r => r.hot) && !unfin[3].hot,
-    JSON.stringify(unfin.slice(0, 5)));
   const ovTag = await js(`(function(){ const r = [...document.querySelectorAll('#view .tlist .trow')].find(x => x.dataset.key === '${OV}|');
     const t = r && r.querySelector('.tag.red'); return t ? t.textContent : ''; })()`);
   const soonTag = await js(`(function(){ const r = [...document.querySelectorAll('#view .tlist .trow')].find(x => x.dataset.key === '${SOON}|');
     const t = r && r.querySelector('.tag.warn'); return t ? t.textContent : ''; })()`);
-  check('逾期≥3天标红写天数、临期≤3天标黄写剩余（口径显式）',
-    ovTag === '已逾期 5 天' && soonTag === '剩 2 天', JSON.stringify({ ovTag, soonTag }));
+  if (isWkDay) {
+    check('今日重排：逾期（低优先级）排在临期/普通之前，完成沉底',
+      idx(OV) >= 0 && idx(OV) < idx(SOON) && idx(SOON) < idx(NORM) && idx(NORM) < idx(DN),
+      JSON.stringify({ ov: idx(OV), soon: idx(SOON), norm: idx(NORM), dn: idx(DN) }));
+    const unfin = rows.filter(r => !r.done);
+    check('合并序列前 3 条未完成标「重点」，第 4 条不标',
+      unfin.length >= 4 && unfin.slice(0, 3).every(r => r.hot) && !unfin[3].hot,
+      JSON.stringify(unfin.slice(0, 5)));
+    check('逾期≥3天标红写天数、临期≤3天标黄写剩余（口径显式）',
+      ovTag === '已逾期 5 天' && soonTag === '剩 2 天', JSON.stringify({ ovTag, soonTag }));
+  } else {
+    check('非工作日重排：逾期结转仍排在完成沉底之前，区间项按既有规则不铺',
+      idx(OV) >= 0 && idx(OV) < idx(DN) && idx(SOON) < 0 && idx(NORM) < 0,
+      JSON.stringify({ ov: idx(OV), dn: idx(DN), soon: idx(SOON), norm: idx(NORM) }));
+    check('逾期≥3天标红写天数（口径显式）', ovTag === '已逾期 5 天', JSON.stringify({ ovTag }));
+  }
   const hintTxt = await js(`document.querySelector('#view .card-h').innerText`);
   check('今日 hint 写明排序与重点规则', hintTxt.includes('逾期') && hintTxt.includes('临期≤3天') && hintTxt.includes('重点'), hintTxt);
   await shot('19-today-decision');

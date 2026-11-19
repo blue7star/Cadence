@@ -40,8 +40,9 @@ PASS  重置过的员工密码在重启后仍然有效
 ```
 
 每批 commit 的 pre-commit 都当场重跑同一套（批4 与发布提交各一次 13 项全绿，见
-`_dev/batch4-commit.log` 与提交回显）。e2e 从基线 314 → 333：本任务共新增 19 项断言
-（批1 时间戳 4 / 批2 决策行与重排 5 / 批3 风险条 3 / 批4 报告 7）。
+`_dev/batch4-commit.log` 与提交回显）。e2e 从基线 313 → 333：本任务共新增 20 项断言
+（批1 时间戳 4 / 批2 决策行与重排 5 / 批3 风险条 4 / 批4 报告 7）。
+复核整改后批2 增加非工作日守护（工作日路径 6 项、非工作日路径 5 项，总数随运行日为 334/333）。
 
 ### 2.2 `python .agents/gates/gate.py --ci --repo .`（批4 提交后）
 
@@ -59,7 +60,7 @@ PASS  重置过的员工密码在重启后仍然有效
 ### 2.3 截图自审（1600×1000，walkthrough/）
 
 - `b2-before-today.png` / `b2-after-today.png`：决策行、重排、重点标。
-- `b3-before-intake.png` / `b3-after-intake.png` / `b3-intake-flash.png`：风险条排序/文案/点击定位闪烁。
+- `b3-before-intake.png` / `b3-after-intake.png` / `b3-after-flash.png`：风险条排序/文案/点击定位闪烁。
 - `b4-report-week.png` / `b4-report-month.png`：报告宽弹窗周/月视图——边界任务（11月15日完成）只出现在月报、不出现在周报；存量 51 项单列不混入；口径与草稿标注在页面上。
 - 各批走查记录：`b2-walkthrough.md` / `b3-walkthrough.md` / `b4-walkthrough.md`。
 

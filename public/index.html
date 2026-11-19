@@ -70,7 +70,7 @@ body.admin-mode #nav{display:none}
 .acct-menu button:hover{background:#f1f5f9}
 body.admin-mode #exportBtn{display:none}
 /* 从账号菜单跳到「修改密码」时闪一下边框，让人知道落在了哪里 */
-.card.flash{box-shadow:0 0 0 3px rgba(37,99,235,.18);transition:box-shadow .25s}
+.card.flash,.rule-card.flash{box-shadow:0 0 0 3px rgba(37,99,235,.18);transition:box-shadow .25s}
 .content{padding:18px 22px 70px;max-width:1320px;width:100%}
 
 .pill{font-size:11.5px;border-radius:20px;padding:3px 10px;background:#f1f5f9;color:var(--ink2);border:1px solid var(--line)}
@@ -148,6 +148,13 @@ body.admin-mode #exportBtn{display:none}
 .dec-more{padding-top:5px}
 .dec-more a{color:#1d4ed8;text-decoration:none}
 .dec-more a:hover{text-decoration:underline}
+/* 承接台风险条：与决策块同族的提示卡，行可点击定位 */
+.riskbar{border-color:#f6d4d4;background:#fff7f7}
+.risk-item{cursor:pointer}
+.risk-item:hover{background:#fff0f0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
+.dot.red{background:#dc2626}
+.dot.warn{background:#f59e0b}
 .trow{display:flex;gap:10px;align-items:flex-start;padding:10px 6px;border-bottom:1px dashed var(--line2);position:relative}
 .trow:last-child{border-bottom:0}
 .trow .bar{position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px}

@@ -373,7 +373,7 @@ function buildIntake() {
       && t.intakeStatus === 'pending' && t.ownerNo !== S.me.no)
     .map(t => ({
       id: t.id, task: t, title: t.title, from: nameOf(t.publisherNo || t.ownerNo),
-      due: t.dueDate || t.end, std: t.std
+      due: t.dueDate || t.end, std: t.std, createdAt: t.createdAt || null
     }));
 }
 /* 按父任务聚合：一次派 5 段给同一个人，5 张卡是噪音 */
@@ -389,6 +389,32 @@ function buildStageIntake() {
   return Object.values(g).map(x => Object.assign(x, {
     earliest: x.stages.map(s => s.start || s.date).filter(Boolean).sort()[0] || x.task.start
   })).sort((a, b) => (a.earliest < b.earliest ? -1 : 1));
+}
+/* 承接台风险条：只由待接收/待加入项派生，不加状态字段、不另存一份。
+   等待时长：整件事用 createdAt、分段用 whoAt；>3 天黄、>7 天红。
+   一项可能同时命中多条口径：取最严重的一条，同级取天数多的。 */
+function intakeRisks() {
+  const waitRisk = v => {
+    if (!v) return null;
+    const n = diffDays(TODAY, String(v).slice(0, 10));
+    if (n > 7) return { cls: 'red', label: `等待 ${n} 天`, days: n };
+    if (n > 3) return { cls: 'warn', label: `等待 ${n} 天`, days: n };
+    return null;
+  };
+  const out = [];
+  const add = (title, target, cands) => {
+    const ok = cands.filter(Boolean);
+    if (!ok.length) return;
+    ok.sort((a, b) => a.cls === b.cls ? b.days - a.days : (a.cls === 'red' ? -1 : 1));
+    const top = ok[0];
+    out.push({ title, target, cls: top.cls, label: top.label, days: top.days, sev: top.cls === 'red' ? 2 : 1 });
+  };
+  (S.intake || []).forEach(i => add(i.title, 'intake-card-' + i.id, [dueRisk(i.due, false), waitRisk(i.createdAt)]));
+  (S.stageIntake || []).forEach(g => {
+    const e = g.stages.reduce((a, b) => ((a.start || a.date || '') <= (b.start || b.date || '') ? a : b));
+    add(g.task.title, 'intake-card-' + g.id, [dueRisk(e.end || e.date, false), waitRisk(e.whoAt)]);
+  });
+  return out.sort((a, b) => b.sev - a.sev || b.days - a.days);
 }
 function buildNoticeGroups() {
   const g = {};
@@ -1402,15 +1428,24 @@ function viewIntake() {
   const subIn = S.stageIntake || [];
   const groups = S.noticeGroups || [];
   const accepted = acceptedList();
+  const risks = intakeRisks();
   return `
   <div class="grid-2">
     <div>
+      ${risks.length ? `<div class="card riskbar" id="intakeRisk">
+        <div class="card-h"><h2>风险提醒</h2><span class="hint">逾期≥3天红/否则黄 · 临期≤3天黄 · 等待&gt;3天黄/&gt;7天红 · 点击定位</span>
+          <div class="spacer"></div><span class="pill warn">${risks.length} 项</span></div>
+        ${risks.map(r => `<div class="kv risk-item" data-act="risk-go" data-target="${r.target}" title="点击定位到对应卡片">
+          <span><i class="dot ${r.cls}"></i>${esc(r.title)} · ${r.label}</span>
+          <b><span class="tag ${r.cls}">${r.cls === 'red' ? '紧急' : '关注'}</span></b></div>`).join('')}
+      </div>` : ''}
       <div class="card">
         <div class="card-h"><h2>等你立项的任务</h2><span class="hint">接收 = 这条活归你管；接过来之后先理计划，理完再派发</span>
           <div class="spacer"></div><span class="pill warn">${pending.length} 项</span></div>
-        ${pending.length ? pending.map(i => `<div class="rule-card">
+        ${pending.length ? pending.map(i => `<div class="rule-card" id="intake-card-${i.id}">
           <div class="card-h" style="margin-bottom:6px"><h2>${esc(i.title)}</h2>
-            <span class="tag">${esc(i.from)} 发布</span><div class="spacer"></div><span class="tag red">${fmt(i.due)} 前</span></div>
+            <span class="tag">${esc(i.from)} 发布</span><div class="spacer"></div>${(() => { const r = dueRisk(i.due, false);
+              return r ? `<span class="tag ${r.cls}" title="口径：逾期≥3天红、否则黄；临期≤3天黄">${fmt(i.due)} 前 · ${r.label}</span>` : `<span class="tag">${fmt(i.due)} 前</span>`; })()}</div>
           <div class="mini" style="margin-bottom:4px">达成标准：${esc(i.std || '未填写')}</div>
           <div class="split"><button class="btn primary sm" data-act="intake-accept" data-id="${i.id}">接收</button></div>
           <div class="mini" style="margin-top:6px;line-height:1.5">接收后它会进「专项工作」，你可以改阶段、派人、排期，但总截止是发布人定的。</div>
@@ -1420,12 +1455,12 @@ function viewIntake() {
       <div class="card">
         <div class="card-h"><h2>分给你的子任务</h2><span class="hint">承接人已经派发，你接了就进自己的待办</span>
           <div class="spacer"></div><span class="pill warn">${subIn.length} 条任务</span></div>
-        ${subIn.length ? subIn.map(g => `<div class="rule-card">
+        ${subIn.length ? subIn.map(g => `<div class="rule-card" id="intake-card-${g.id}">
           <div class="card-h" style="margin-bottom:6px"><h2>${esc(g.task.title)}</h2>
             <span class="tag">${esc(g.from)} 分给你 ${g.stages.length} 段</span>
             ${(g.task.publisherNo || g.task.ownerNo) && (g.task.publisherNo || g.task.ownerNo) !== g.task.ownerNo
               ? `<span class="tag pub" title="这整件事的发布人，承接人是 ${esc(nameOf(g.task.ownerNo))}">${esc(nameOf(g.task.publisherNo || g.task.ownerNo))} 发布</span>` : ''}
-            <div class="spacer"></div><span class="tag red">最早 ${fmt(g.earliest)}</span></div>
+            <div class="spacer"></div><span class="tag">最早 ${fmt(g.earliest)}</span></div>
           ${g.stages.map(s => `<div class="kv"><span>${esc(s.name || '子任务')} · ${fmt(s.start || s.date)} → ${fmt(s.end || s.date)}</span>
             <b><button class="btn sm ghost" data-act="stage-join" data-id="${g.id}" data-sid="${esc(s.id)}">加入待办</button></b></div>`).join('')}
           <div class="mini" style="margin-top:6px;line-height:1.5">加入后变成一条待办：计划和日期由承接人维护，你这边只勾完成；要调期找承接人。</div>
@@ -3310,6 +3345,16 @@ document.addEventListener('click', e => {
       else S.watch.push({ id: 'w_' + S.me.no + '_' + subNo + '_' + ruleId, subNo, ruleId });
       save(); render();
       toast(i >= 0 ? '已取消关注，折叠为一行' : '已关注，展开它的节点明细');
+      break;
+    }
+    case 'risk-go': {
+      /* 风险条点击：滚到对应卡片并闪烁，复用 go-password 的 flash 模式 */
+      const card = document.getElementById(el.dataset.target);
+      if (card) {
+        card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        card.classList.add('flash');
+        setTimeout(() => card.classList.remove('flash'), 1200);
+      }
       break;
     }
     case 'go': view = el.dataset.view; render(); break;

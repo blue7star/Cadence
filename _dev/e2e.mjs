@@ -3872,6 +3872,52 @@ async function main() {
   await push('1012', { del: { tasks: [OV, SOON, NORM, DN, 'nt_' + DEC_S + '_z1'] } });
   await push('1001', { del: { tasks: [DEC_A, DEC_S] } });
 
+  /* --- 承接台风险条：派生排序（红>黄>天数降序）+ 点击定位闪烁 ---
+     等待时长：整件事 createdAt、分段 whoAt；>3天黄、>7天红。createdAt 服务端写，
+     夹具老化直改 DB（形状塑造，不是被测行为）。 */
+  const R1 = 't_e2e_risk_ov', R2 = 't_e2e_risk_wait5', R3 = 't_e2e_risk_wait9', R4 = 't_e2e_risk_stage';
+  await push('1001', { del: { tasks: [R1, R2, R3, R4] } });
+  await pushJ('1001', { tasks: [
+    { id: R1, type: 'assign', title: 'E2E风险逾期', ownerNo: '1001', assigneeNo: '1012',
+      start: dAdd(T0, -7), end: dAdd(T0, -5), dueDate: dAdd(T0, -5), status: 'todo', intakeStatus: 'pending' },
+    { id: R2, type: 'assign', title: 'E2E风险等5天', ownerNo: '1001', assigneeNo: '1012',
+      start: T0, end: dAdd(T0, 10), dueDate: dAdd(T0, 10), status: 'todo', intakeStatus: 'pending' },
+    { id: R3, type: 'assign', title: 'E2E风险等9天', ownerNo: '1001', assigneeNo: '1012',
+      start: T0, end: dAdd(T0, 10), dueDate: dAdd(T0, 10), status: 'todo', intakeStatus: 'pending' },
+    { id: R4, type: 'special', title: 'E2E风险分段', ownerNo: '1001', assigneeNo: '1001',
+      start: T0, end: dAdd(T0, 6), status: 'todo',
+      stages: [
+        { id: 'z0', pid: null, name: '整段', start: T0, end: dAdd(T0, 6), done: false },
+        { id: 'z1', pid: 'z0', name: '临期那段', who: '1012', whoAt: new Date().toISOString(), start: T0, end: dAdd(T0, 1), done: false }
+      ] }
+  ] });
+  execFileSync(process.execPath, ['--no-warnings', '-e',
+    `const{DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(${JSON.stringify(DB)});
+     db.prepare('UPDATE task SET created_at=? WHERE id=?').run('${dAdd(T0, -5)}T08:00:00.000Z','${R2}');
+     db.prepare('UPDATE task SET created_at=? WHERE id=?').run('${dAdd(T0, -9)}T08:00:00.000Z','${R3}');`],
+    { cwd: ROOT });
+  await asUser('1012'); await nav('intake');
+  const riskRows = await js(`[...document.querySelectorAll('#intakeRisk .risk-item')].map(r => ({
+    t: r.querySelector('span').textContent, target: r.dataset.target }))`);
+  check('风险条排序：红>黄>天数降序（等9天>逾期5天>等5天>剩1天）',
+    riskRows.length === 4 && riskRows[0].target === 'intake-card-' + R3 && riskRows[1].target === 'intake-card-' + R1
+      && riskRows[2].target === 'intake-card-' + R2 && riskRows[3].target === 'intake-card-' + R4,
+    JSON.stringify(riskRows));
+  check('风险条文案含天数与原因',
+    riskRows[0].t.includes('等待 9 天') && riskRows[1].t.includes('已逾期 5 天')
+      && riskRows[2].t.includes('等待 5 天') && riskRows[3].t.includes('剩 1 天'),
+    JSON.stringify(riskRows.map(r => r.t)));
+  const riskLegend = await js(`document.querySelector('#intakeRisk .hint').textContent`);
+  check('风险条显式写明阈值口径', riskLegend.includes('逾期≥3天红') && riskLegend.includes('等待>3天黄'), riskLegend);
+  await shot('20-intake-risk');
+  await js(`document.querySelector('#intakeRisk .risk-item').click()`);
+  await sleep(300);
+  const flashed = await js(`(function(){ const c = document.getElementById('intake-card-${R3}');
+    return !!(c && c.classList.contains('flash')); })()`);
+  check('点击风险条定位对应卡片并闪烁', flashed === true, String(flashed));
+  await shot('20b-intake-flash');
+  await push('1001', { del: { tasks: [R1, R2, R3, R4] } });
+
   /* --- 改密：旧密码失效、新密码可用、其它会话被吊销 --- */
   const otherSid = (await loginSid('1004')).sid;
   const chg = await apiAs('1004', '/api/password', { me: '1004', old: '1004', new: 'E2ePassw0rd' });

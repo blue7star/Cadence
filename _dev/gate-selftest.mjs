@@ -5,25 +5,66 @@
  * 补完从来没人证明它真的拦住了；下一次改别的规则，很容易又把门开回去。
  * 这里把历次被指出的绕法固化成用例——绕法再出现，这里先红，不用等人复核。
  *
- * 做法：临时改一份契约 → 跑 `verify.mjs --fast` → 期望非 0 → 还原。
- * 一律在 finally 里还原；跑完检查文件内容与开跑时逐字节一致，不一致就报失败（说明还原坏了）。
+ * 做法：把归档契约**复制到仓库外的副本**（`../_scratch/gate-selftest-contracts/`），在副本上造变异 →
+ * 跑 `verify.mjs --fast`（`CADENCE_CONTRACTS_DIR` 指到副本）→ 期望非 0 → 副本丢弃。
+ *
+ * 为什么不再改真实契约：上一版直接写 `.agents/archive/contracts/` 再靠 `finally` 还原——
+ * 进程被 kill、断点、机器断电，finally 都跑不到，于是仓库里留着一份「故意写坏的契约」，
+ * 下一次验证会按那个假场景判绿或判红，而且没人知道为什么。现在真实目录**全程只读**，
+ * 任何中断都只留一个仓库外的临时目录。
  *
  *   node _dev/gate-selftest.mjs      单独跑（退出码 0 = 全部绕法都被拦住）
  * 由 `verify.mjs` 在每轮校验里自动调用（`CADENCE_NO_SELFTEST=1` 可关，递归时用）。
  */
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
-const DIR = path.join(ROOT, '.agents', 'archive', 'contracts');
+const DIR_REAL = path.join(ROOT, '.agents', 'archive', 'contracts');
 const VERIFY = path.join(ROOT, '_dev', 'verify.mjs');
+/* 副本放仓库外：仓库工作区除目标改动外必须干净，临时文件一律不进 worktree */
+const DIR = path.resolve(ROOT, '..', '_scratch', 'gate-selftest-contracts');
+
+/* 真实目录的逐文件摘要：开跑前拍一张，收尾再拍一张。
+   「零残留」不能只靠自觉——kill -9 之后没人会去看，所以每次都当场比对。 */
+function fingerprint(dir) {
+  const out = {};
+  const walk = (d, prefix) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const abs = path.join(d, e.name);
+      const rel = prefix ? prefix + '/' + e.name : e.name;
+      if (e.isDirectory()) walk(abs, rel);
+      else out[rel] = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex').slice(0, 12);
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir, '');
+  return out;
+}
+
+function copyTree(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, e.name), d = path.join(dst, e.name);
+    if (e.isDirectory()) copyTree(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+function resetCopy() {
+  fs.rmSync(DIR, { recursive: true, force: true });
+  copyTree(DIR_REAL, DIR);
+}
+
+const before = fingerprint(DIR_REAL);
+resetCopy();
 
 function runFast() {
   const r = spawnSync(process.execPath, [VERIFY, '--fast'], {
     encoding: 'utf8',
-    env: { ...process.env, CADENCE_NO_SELFTEST: '1' }
+    env: { ...process.env, CADENCE_NO_SELFTEST: '1', CADENCE_CONTRACTS_DIR: DIR }
   });
   return { code: r.status, out: ((r.stdout || '') + (r.stderr || '')).trim() };
 }
@@ -121,15 +162,14 @@ const results = [];
 const base = runFast();
 const baseGreen = base.code === 0;
 
-/* 基线本来是红的，那「改一处之后还是红的」什么都证明不了——
-   不能拿一条一直红着的门禁当「拦住绕法」的证据。 */
+/* 副本是唯一被改写的地方；每个用例跑完仍要求副本逐字节还原，还原坏了就说明用例本身写错。 */
 for (const c of cases) {
   /* 跳过的用例单列成「未覆盖」，不算进「全部被拦」——上一版就是这么虚报成 6 条的。 */
   if (c.skip) { results.push({ name: c.name, ok: true, run: false, info: c.skipWhy }); continue; }
   if (!baseGreen) { results.push({ name: c.name, ok: false, run: true, info: '基线本身不绿，绕法判定不可信——先把基线修绿' }); continue; }
   const p = path.join(DIR, c.file);
-  const before = fs.readFileSync(p);
-  const text = before.toString('utf8');
+  const orig = fs.readFileSync(p);
+  const text = orig.toString('utf8');
   const after = c.mutate(text);
   if (after === text) { results.push({ name: c.name, ok: false, run: true, info: `${c.file} 没被改动，用例写错了` }); continue; }
   let r;
@@ -137,11 +177,11 @@ for (const c of cases) {
     fs.writeFileSync(p, after, 'utf8');
     r = runFast();
   } finally {
-    fs.writeFileSync(p, before);
+    fs.writeFileSync(p, orig);
   }
-  const restored = fs.readFileSync(p).equals(before);
+  const restored = fs.readFileSync(p).equals(orig);
   if (!restored) {
-    results.push({ name: c.name, ok: false, run: true, info: `${c.file} 没还原干净！立刻 git checkout 它` });
+    results.push({ name: c.name, ok: false, run: true, info: `${c.file} 在副本里没还原干净——用例自己有问题` });
     continue;
   }
   results.push({
@@ -151,8 +191,26 @@ for (const c of cases) {
   });
 }
 
+/* 真实归档目录零改动：不是「相信 finally」，而是每次都当场比对摘要。 */
+const ZERO = '真实归档契约零改动（变异只发生在仓库外副本）';
+fs.rmSync(DIR, { recursive: true, force: true });
+const after = fingerprint(DIR_REAL);
+const touched = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+  .filter((k) => before[k] !== after[k]);
+if (touched.length) {
+  results.push({
+    name: ZERO, run: true, ok: false,
+    info: `被改过的文件：${touched.join(', ')}——立刻 git checkout .agents/archive/contracts`
+  });
+} else {
+  results.push({
+    name: ZERO, run: true, ok: true, info: `${Object.keys(after).length} 个文件摘要一致`
+  });
+}
+
 const failed = results.filter((r) => !r.ok);
-const ran = results.filter((r) => r.run);
+/* 绕法用例的计数不含「零残留」这一条：它不是一种绕法，是隔离本身的证据 */
+const ran = results.filter((r) => r.run && r.name !== ZERO);
 const skipped = results.filter((r) => !r.run);
 for (const r of results) {
   const tag = !r.run ? 'SKIP' : r.ok ? 'PASS' : 'FAIL';

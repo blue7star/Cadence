@@ -98,7 +98,12 @@ function version() {
    - 一个编号只能挂一份契约，PASS 之后也一样——否则它就从欠债凭证变成通用豁免券。
    机器只能证明「有人写下过一条指向某个提交的复核记录」，证明不了复核真的发生了——那部分仍归人。 */
 function contracts() {
-  const dir = path.join(ROOT, '.agents', 'archive', 'contracts');
+  /* 自定义目录只为一件事：`_dev/gate-selftest.mjs` 要在**仓库外的副本**上造绕法，
+     不能在真实 `.agents/archive/contracts/` 里改文件——进程被 kill 时 finally 跑不到，
+     残留的变异契约会让下一次验证按假场景判绿/判红。默认永远是真实目录。 */
+  const dir = process.env.CADENCE_CONTRACTS_DIR
+    ? path.resolve(process.env.CADENCE_CONTRACTS_DIR)
+    : path.join(ROOT, '.agents', 'archive', 'contracts');
   if (!fs.existsSync(dir)) return check('契约状态与复核记录', false, '找不到 .agents/archive/contracts/');
 
   const files = [];

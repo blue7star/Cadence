@@ -24,3 +24,19 @@
 - 路径判据单测（`_scratch/test-classify.sh`）：docs-only→0、`server.js`→1、`public/app.js`→1、`_dev/*`→1、
   `.githooks/pre-commit`→1、`.github/workflows/*`→1、`*.bat`→1、`data/*`→1、docs+code→1、`docs/README.md`→0、
   `.agents/*`→0
+
+### 纯文档提交（验收①，commit `3cc5e22`）
+
+- 钩子输出：`[门禁] 暂存区只有文档/契约 → fast 档（不跑 e2e）`
+- verify 输出：`[通过] 7 项全绿`，无测试实例、无 e2e
+- 实测耗时 56 秒（大头是 9 个门禁绕法反例 + 26 个契约门禁反例；已把 AGENTS.md §3 的「秒级」改成实测口径）
+
+### 批3 · selftest 变异隔离（本批）
+
+- `node _dev/gate-selftest.mjs` → 退出码 0：
+  `[通过] 9 种已知绕法全部被拦` + `PASS 真实归档契约零改动（变异只发生在仓库外副本）· 5 个文件摘要一致`
+- 中断验收：跑到第 15 秒 `taskkill /PID <selftest> /T /F` 强杀 →
+  `git status --porcelain .agents/archive` **无输出**（真实归档零 diff）；残留在仓库外的
+  `_scratch/gate-selftest-contracts/`，删掉即可，不进工作区
+- 变异只在副本上做；副本由 `CADENCE_CONTRACTS_DIR` 指定，默认仍读真实目录（生产路径不变）
+

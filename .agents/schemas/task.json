@@ -35,6 +35,10 @@
       "description": "并行分派的同批任务；单任务为空数组"
     },
     "parallel_group": { "type": "string" },
+    "verification_cost": {
+      "type": "string",
+      "description": "预计验证成本：跑哪个档、预计分钟数（如 --core 约 3 分钟）；非必填，M8 不读"
+    },
     "blueprint_impact": { "type": "string", "enum": ["pending", "none", "required"] },
     "requirement_quote": {
       "type": "string",

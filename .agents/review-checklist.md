@@ -34,3 +34,4 @@
 | D1 | `.agents/issues.md` 里这次涉及的问题，状态更新了吗？新问题登记了吗？ |
 | D3 | 版本按 semver 递增了吗？修复 bump Z、新能力 bump Y、破坏性变更 bump X（0.x 阶段可用 Y）；`version.js` 登记并跑 `--write` |
 | D4 | `verdict.md` 填完了吗？（缺字段 / `evidence_status=NOT_RUN` / `not_run_count>0` = 这次复核没发生） |
+| D5 | **断言退役 / 合并（发版必查）**：本轮改动有没有动 INV，导致某条断言失去归属？`verify.mjs` 的「断言↔不变量覆盖」报的红，是不是每条都「补了断言」或「挂进了 `INV_EXEMPT` / `issues.md` 并写清去处」？挂了账却没说去哪补，等于把假覆盖换了个位置 |

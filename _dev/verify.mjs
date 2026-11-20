@@ -9,7 +9,8 @@
  *   node _dev/verify.mjs --fast   静态检查（秒级，改一行就跑得动）
  *   node _dev/verify.mjs --core   静态检查 + e2e 仅 T0（代码提交用；也要工作区干净）
  *   node _dev/verify.mjs --full   静态检查 + e2e 全量（批完成/送审/复核；也要工作区干净）
- *   node _dev/verify.mjs --hook   pre-commit 调用（按 staged 路径选 --core / --full）
+ *   node _dev/verify.mjs --hook   pre-commit 调用（= core 档：钩子先按 staged 路径筛过，
+ *                                 纯文档提交根本走不到这里，走 --fast）
  *
  * e2e 分级：T0=锁 P0 不变量（主链路不可用/丢数据/越权读写/认证失效），T1=其余。
  * 被跳过的 T1 单列计数，绝不计为通过。节奏与判据见 AGENTS.md §3。
@@ -25,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
 const MODE = process.argv[2] || '--fast';
-const CORE = MODE === '--core';
+const CORE = MODE === '--core' || MODE === '--hook';
 const FULL = MODE === '--full' || MODE === '--hook' || CORE;
 
 const checks = [];

@@ -16,6 +16,7 @@ modules: <mod-a, mod-b>          # M3 按此追加蓝图变更历史；无模块
 sibling_tasks: none              # 并行分派时列出同批其他 task_id；单任务写 none
 blueprint_impact: pending        # none 时 M3 放行，但该声明受 M2 核对
 parallel_group: none             # 可选；并行组名
+verification_cost: <跑哪个档、预计几分钟，例：批内 `--core` 约 3 分钟；批完成/送审 `--full` 约 8 分钟>
 
 ## 受理（M8：缺一项或写占位符，pre-commit 直接 BLOCKED）
 

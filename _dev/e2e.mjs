@@ -43,6 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /* 日期加减：统一走 UTC，避免本地时区把日期推前一天 */
 const addDaysStr = (d, n) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10);
 const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
+const ROOT = ROOT_DIR; /* 花名册节原来在这里定义，core 跳过后会 ReferenceError，提到顶层 */
 /* CSV 行切分：带引号时逗号不拆、两个引号还原成一个。放在顶层是因为导出断言在 9.9e 就要用，
    而定义在后面的 const 在那一刻还处于 TDZ，运行到那里只会抛 ReferenceError。 */
 const csvSplit = (line) => {
@@ -61,8 +62,15 @@ const csvSplit = (line) => {
 };
 
 const results = [];
-function check(name, ok, info = '') {
-  results.push({ name, ok, info });
+/* E2E_TIER=core：只跑 T0 断言（锁 P0 不变量：主链路不可用 / 丢数据 / 越权读写 / 认证失效）。
+   T1 单列 skipped 计数——被跳过 ≠ 通过，绝不混进 results。 */
+const CORE = process.env.E2E_TIER === 'core';
+const skipped = [];
+function check(name, ok, info = '', meta = {}) {
+  /* 有的调用点省略了 info，meta 会落在第 3 位：归一化 */
+  if (info && typeof info === 'object' && 'tier' in info) { meta = info; info = ''; }
+  if (CORE && meta.tier === 'T1') { skipped.push(name); return; }
+  results.push({ name, ok, info, tier: meta.tier || 'T1', inv: meta.inv || null, feat: meta.feat || '' });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? '  · ' + info : ''}`);
 }
 
@@ -309,9 +317,9 @@ async function main() {
   }
   await js(`localStorage.clear(); sessionStorage.clear(); 'ok'`);
   await goto(BASE);
-  check('登录页出现', await js(`!!document.querySelector('#auth.show')`));
+  check('登录页出现', await js(`!!document.querySelector('#auth.show')`), {tier:'T0',inv:null,feat:'auth'});
   check('登录页不展示任何工号名单',
-    !/1012|1002|张启明|李明/.test(await txt('#authBody')));
+    !/1012|1002|张启明|李明/.test(await txt('#authBody')), {tier:'T0',inv:null,feat:'auth'});
   await js(`(function(){document.querySelector('#a_no').value='1012';
     document.querySelector('#a_pwd').value='1012';
     document.querySelector('[data-act=do-login]').click();return 'ok'})()`);
@@ -342,7 +350,7 @@ async function main() {
     await js(`document.querySelector('[data-act=skip-mgr]').click();'ok'`); await sleep(1200);
   }
   const meName = (await txt('#meName')).trim();
-  check('工号+密码登录', meName === '王磊', '当前=' + meName);
+  check('工号+密码登录', meName === '王磊', '当前=' + meName, {tier:'T0',inv:null,feat:'auth'});
 
   /* ---------- 2 七个页面 ---------- */
   for (const v of ['today', 'assign', 'routine', 'special', 'intake', 'calendar', 'settings']) {
@@ -350,7 +358,7 @@ async function main() {
     const info = await js(`(function(){const el=document.querySelector('#view');return {
       len:(el.innerText||'').trim().length, rows:el.querySelectorAll('tr').length,
       cards:el.querySelectorAll('.card,.rule-card').length}})()`);
-    check('页面可打开：' + v, info.len > 50, `${title} / ${info.len}字 / ${info.rows}行 / ${info.cards}卡片`);
+    check('页面可打开：' + v, info.len > 50, `${title} / ${info.len}字 / ${info.rows}行 / ${info.cards}卡片`, {tier:'T0',inv:null,feat:'shell'});
     if (['today', 'assign', 'routine', 'calendar', 'settings'].includes(v)) await shot('01-' + v);
   }
 
@@ -382,11 +390,11 @@ async function main() {
     !cardTree.err && cardTree.rows.length === cardTree.exp.length &&
     cardTree.rows.every((r, i) => r.name === cardTree.exp[i].name && r.sub === cardTree.exp[i].sub) &&
     cardTree.rows.every((r, i) => r.no === '✓' || r.no === cardTree.exp[i].label),
-    JSON.stringify(cardTree).slice(0, 400));
+    JSON.stringify(cardTree).slice(0, 400), {tier:'T1',inv:null,feat:'special'});
   check('卡片上的阶段数只数一级阶段，子任务单列',
     !cardTree.err && cardTree.meta.includes(cardTree.tops + ' 个阶段') &&
     (!cardTree.kids || cardTree.meta.includes(cardTree.kids + ' 个子任务')),
-    cardTree.meta);
+    cardTree.meta, {tier:'T1',inv:null,feat:'special'});
   await shot('02-special-card');
 
   /* 导航分组定死：自己的事归「我的工作」，跟组员往来的两件归「协作」 */
@@ -394,13 +402,13 @@ async function main() {
     out.push(d.classList.contains('nav-group') ? '#'+d.textContent.trim() : d.dataset.view)});return out})()`);
   check('导航按「我的工作 / 协作 / 配置」分组，日历待办归自己、发布与承接归协作',
     JSON.stringify(navShape) === JSON.stringify(['#我的工作', 'today', 'calendar', 'routine', 'special', '#协作', 'assign', 'intake', '#配置', 'settings']),
-    JSON.stringify(navShape));
+    JSON.stringify(navShape), {tier:'T1',inv:null,feat:'special'});
 
   /* ---------- 3 日历默认当月 ---------- */
   await nav('calendar');
   const calHead = (await txt('.cal-head .m')).trim();
   const curYm = await js(`(function(){const d=new Date();return d.getFullYear()+' 年 '+(d.getMonth()+1)+' 月'})()`);
-  check('日历默认停在当月', calHead === curYm, `标题=${calHead} 期望=${curYm}`);
+  check('日历默认停在当月', calHead === curYm, `标题=${calHead} 期望=${curYm}`, {tier:'T1',inv:null,feat:'calendar'});
   const calRange = await js(`(function(){
     const cells=[...document.querySelectorAll('.cal .cell')];
     const dated=cells.filter(c=>c.dataset.date).map(c=>c.dataset.date);
@@ -416,7 +424,7 @@ async function main() {
     calRange.first === calRange.expectFirst && calRange.last === calRange.expectLast &&
     calRange.cells % 7 === 0 && calRange.allAfter && calRange.allBefore &&
     calRange.head.includes('26日 起'),
-    JSON.stringify(calRange));
+    JSON.stringify(calRange), {tier:'T1',inv:null,feat:'calendar'});
 
   /* ---------- 4 下属看板 ---------- */
   await nav('today');
@@ -425,10 +433,10 @@ async function main() {
   const isWk = await js(`(()=>{const d=new Date();const w=d.getDay();return w!==0&&w!==6})()`);
   /* 人数不写死：花名册导入用例会往库里加人，加过之后再看「4 人」就是在测脏数据 */
   const allHaveNodes = board.length >= 4 && board.every((t) => !t.includes('无节点'));
-  check('下属看板每个下属都有节点', allHaveNodes, (isWk ? '工作日' : '非工作日') + ' · ' + board.join(' | ').slice(0, 300));
+  check('下属看板每个下属都有节点', allHaveNodes, (isWk ? '工作日' : '非工作日') + ' · ' + board.join(' | ').slice(0, 300), {tier:'T1',inv:null,feat:'special'});
   if (!isWk) {
     const hint = await txt('#view');
-    check('非工作日看板改为看下一个工作日', hint.includes('下个工作日'), hint.replace(/\s+/g, ' ').match(/下属常规工作推进[^|]{0,60}/)?.[0] || '');
+    check('非工作日看板改为看下一个工作日', hint.includes('下个工作日'), hint.replace(/\s+/g, ' ').match(/下属常规工作推进[^|]{0,60}/)?.[0] || '', {tier:'T1',inv:null,feat:'special'});
   }
 
   /* ---------- 5 勾节点 → 服务端落库 → 刷新仍勾 ---------- */
@@ -445,7 +453,7 @@ async function main() {
     cb.click();
     return {id:t.id, idx:i, name:t.title};
   })()`);
-  check('可勾选常规节点', !target.err, JSON.stringify(target));
+  check('可勾选常规节点', !target.err, JSON.stringify(target), {tier:'T1',inv:null,feat:'routine'});
   if (!target.err) {
     /* 轮询到落库为止：固定等 2.6 秒在慢盘上会误判成「没保存」 */
     let dbDone = false;
@@ -457,14 +465,14 @@ async function main() {
         const st=(t.stages||[])[${target.idx}];
         return st ? !!st.done : (t.status==='done')})()`);
     }
-    check('勾选落库（服务端 stages.done=true）', dbDone === true, `${target.name}#${target.idx} → db=${dbDone}`);
+    check('勾选落库（服务端 stages.done=true）', dbDone === true, `${target.name}#${target.idx} → db=${dbDone}`, {tier:'T0',inv:null,feat:'routine'});
     await goto(BASE);
     await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
     await sleep(400);
     const reopen = await js(`(function(){openTaskPage('${target.id}');
       const cb=document.querySelector('.sitem .cb[data-idx="${target.idx}"]');
       return cb ? cb.classList.contains('on') : 'not-found'})()`);
-    check('勾选状态刷新后仍在', reopen === true, String(reopen));
+    check('勾选状态刷新后仍在', reopen === true, String(reopen), {tier:'T0',inv:null,feat:'routine'});
     await shot('14-routine-detail');
     await js(`(()=>{const b=document.querySelector('.td-head [data-act=close]');if(b)b.click();return 'ok'})()`);
   }
@@ -497,15 +505,15 @@ async function main() {
   check('日历格子显示阶段名（子任务），不再用父任务名占位',
     !stageCal.err && stageCal.chips.some(x => x.includes(stageCal.stage)) &&
     !stageCal.chips.some(x => x.includes(stageCal.parent)),
-    JSON.stringify({ stage: stageCal.stage, chips: stageCal.chips, parent: stageCal.parent }));
+    JSON.stringify({ stage: stageCal.stage, chips: stageCal.chips, parent: stageCal.parent }), {tier:'T1',inv:null,feat:'calendar'});
   /* 「这段是哪件事里的」不能靠猜：正文放阶段名，大任务名退到下面的小角标里 */
   check('阶段条目的下方挂小角标，写明所属大任务',
     !stageCal.err && stageCal.pars.length >= 1 && stageCal.pars.some(p => p.includes(stageCal.parent.slice(0, 6))),
-    JSON.stringify({ pars: stageCal.pars, parent: stageCal.parent }));
+    JSON.stringify({ pars: stageCal.pars, parent: stageCal.parent }), {tier:'T1',inv:null,feat:'calendar'});
   const dayRow = dayRows.find(r => r.txt.includes(stageCal.stage));
   check('右侧当天清单按阶段列，父任务降级成归属标签',
     !!dayRow && dayRow.parent.includes(stageCal.parent),
-    JSON.stringify({ row: dayRow && dayRow.txt.slice(0, 90), parent: dayRow && dayRow.parent }));
+    JSON.stringify({ row: dayRow && dayRow.txt.slice(0, 90), parent: dayRow && dayRow.parent }), {tier:'T1',inv:null,feat:'calendar'});
 
   /* ---------- 6.0 一天里多条活要全露出来，不能折叠成 +N ---------- */
   /* 以前一格硬截 4 条，剩下的只写个 +N。常规任务没有优先级，排序天然靠后，
@@ -533,9 +541,9 @@ async function main() {
   check('同一天 5 条活全部铺在格子里，一条都不折叠',
     !packed.err && packed.total >= 5 && packed.labels.filter(x => x.includes('E2E挤格')).length === 5
       && packed.more === '',
-    JSON.stringify(packed));
+    JSON.stringify(packed), {tier:'T1',inv:null,feat:'calendar'});
   check('格子里的条目和右侧当天清单对得上（不会只在格子里少、清单里多）',
-    !packed.err && Number(packRows) === 5, '右侧清单 ' + packRows + ' 条');
+    !packed.err && Number(packRows) === 5, '右侧清单 ' + packRows + ' 条', {tier:'T1',inv:null,feat:'calendar'});
   await js(`(async()=>{ await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({me:'1012',del:{tasks:['t_e2e_pack_1','t_e2e_pack_2','t_e2e_pack_3','t_e2e_pack_4','t_e2e_pack_5']}})});
     return 'ok'; })()`);
@@ -572,14 +580,14 @@ async function main() {
   })()`);
   check('点日历上的卡片不弹详情，留在日历页',
     !!focusVis && focusVis.detailOpen === false && focusVis.view === 'calendar',
-    JSON.stringify(focusVis));
+    JSON.stringify(focusVis), {tier:'T1',inv:null,feat:'calendar'});
   check('点卡片会把右侧清单切到那一天，并高亮被点的那一条',
     !!focusVis && focusVis.selDay === FCUS && focusVis.row === true && focusVis.focused === true
       && focusVis.head.includes('12-17'),
-    JSON.stringify(focusVis));
+    JSON.stringify(focusVis), {tier:'T1',inv:null,feat:'calendar'});
   check('定位到的那一行能就地改状态，详情另有入口',
     !!focusVis && focusVis.statusSel === true && focusVis.detailBtn === true,
-    JSON.stringify({ sel: focusVis && focusVis.statusSel, btn: focusVis && focusVis.detailBtn }));
+    JSON.stringify({ sel: focusVis && focusVis.statusSel, btn: focusVis && focusVis.detailBtn }), {tier:'T1',inv:null,feat:'calendar'});
   await shot('16b-cal-focus');
   await js(`(async()=>{ await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({me:'1012',del:{tasks:['t_e2e_focus']}})});
@@ -593,7 +601,7 @@ async function main() {
       selects:document.querySelectorAll('#view select[data-field=\"cat1\"],#view select[data-field=\"cat2\"]').length}})()`);
   await sleep(400); await shot('15-special-detail');
   check('专项详情的分类同样是手填框（不再是一级/二级下拉）',
-    !!spDetail && spDetail.selects === 0 && spDetail.inputs === 2, JSON.stringify(spDetail));
+    !!spDetail && spDetail.selects === 0 && spDetail.inputs === 2, JSON.stringify(spDetail), {tier:'T1',inv:null,feat:'calendar'});
   await js(`(()=>{const b=document.querySelector('.td-head [data-act=close]');if(b)b.click();return 'ok'})()`);
   await sleep(400);
 
@@ -634,12 +642,12 @@ async function main() {
   check('被专项阶段盖住的周末，也不铺阶段条（格子和右栏都空）',
     !!restSpots.specialDay && !restSp.err && restSp.chips === 0 &&
     restSp.panel.rows === 0 && restSp.panel.empty.includes('休息日'),
-    JSON.stringify({ spots: restSpots, restSp }));
+    JSON.stringify({ spots: restSpots, restSp }), {tier:'T1',inv:null,feat:'calendar'});
   const restRt = await probeRest(restSpots.routineDay || TODAY);
   check('常规的跨月区间也不整段铺到周末',
     !!restSpots.routineDay && !restRt.err && restRt.chips === 0 &&
     restRt.panel.rows === 0 && restRt.panel.empty.includes('休息日'),
-    JSON.stringify({ spots: restSpots, restRt }));
+    JSON.stringify({ spots: restSpots, restRt }), {tier:'T1',inv:null,feat:'calendar'});
 
   /* ---------- 6.2 阶段能就地改名称和日期，不用删了重建 ---------- */
   /* 挑一个「至少有一段没子任务、没勾完成、够缩两天」的专项：有子任务的阶段日期是派生的、
@@ -668,7 +676,7 @@ async function main() {
   await sleep(400); await shot('16b-stage-edit');
   check('阶段行有编辑入口，展开的框里名称和起止日期都能改',
     !stOpen.err && stOpen.fields === 3 && stOpen.shown === stOpen.oldName,
-    JSON.stringify(stOpen));
+    JSON.stringify(stOpen), {tier:'T1',inv:null,feat:'special'});
 
   const stBad = stOpen.err ? {err: 'skip'} : await js(`(function(){
     const box=document.querySelector('#view .sedit');
@@ -681,7 +689,7 @@ async function main() {
   await sleep(300);
   check('结束早于开始时拦下并说明原因，改动不落库',
     !stOpen.err && stBad.msg.includes('早于开始') && stBad.name === stOpen.oldName,
-    JSON.stringify(stBad));
+    JSON.stringify(stBad), {tier:'T1',inv:null,feat:'special'});
 
   const stFix = stOpen.err ? {err: 'skip'} : await js(`(function(){
     const box=document.querySelector('#view .sedit');
@@ -699,7 +707,7 @@ async function main() {
   check('改完立刻落库：名称、开始、结束三样都按新值存下来',
     !!stAfter && stAfter.name === '改名后的阶段' &&
     stAfter.start === addDaysStr(stOpen.oldStart, 1) && stAfter.end === addDaysStr(stOpen.oldEnd, -1),
-    JSON.stringify({ before: { name: stOpen.oldName, start: stOpen.oldStart, end: stOpen.oldEnd }, after: stAfter, msg: stFix.msg }));
+    JSON.stringify({ before: { name: stOpen.oldName, start: stOpen.oldStart, end: stOpen.oldEnd }, after: stAfter, msg: stFix.msg }), {tier:'T0',inv:null,feat:'special'});
   /* 还原，后面几条用例还要用这份数据 */
   if (!stOpen.err) {
     await js(`(function(){const t=S.tasks.find(x=>x.id==='${stOpen.id}');const s=t.stages[${stOpen.idx}];
@@ -734,7 +742,7 @@ async function main() {
   await ivPush({ del: { tasks: [IV] } });
   const ivMk = await ivPush({ tasks: [ivBody()] });
   check('阶段区间夹具：跨年五段、段间留空档（11-06 与 11-09 之间空两天）能存',
-    !(ivMk.errors || []).length && ivCount() === 5, JSON.stringify(ivMk));
+    !(ivMk.errors || []).length && ivCount() === 5, JSON.stringify(ivMk), {tier:'T1',inv:null,feat:'special'});
 
   await goto(BASE); await sleep(1000);
   await js(`(function(){openTaskPage('${IV}');return 1})()`);
@@ -752,7 +760,7 @@ async function main() {
   const ivIdxA = JSON.parse(ivRowA.stages || '[]').findIndex(s => s.name === '数据实时接入');
   check('合法空档放行：11-07→11-08 落在 11-06 与 11-09 之间，不再误报跨年重叠，并按时间排到第 3 段',
     ivCount() === 6 && ivIdxA === 2 && ivA.msg.includes('已添加'),
-    JSON.stringify({ msg: ivA.msg, idx: ivIdxA, n: ivCount() }));
+    JSON.stringify({ msg: ivA.msg, idx: ivIdxA, n: ivCount() }), {tier:'T1',inv:'MOD-app-ui/INV-2',feat:'special'});
 
   /* 只压中间那一段（11-01→11-06 全落在「二、指标口径」里），避免同时碰到过渡段，
      这样断言能证明「不是拿最后一段当邻居」这件事，而不是碰巧撞上别的段。
@@ -761,18 +769,18 @@ async function main() {
   const ivStB = JSON.parse((ivRow() || { stages: '[]' }).stages || '[]');
   check('两段完全重叠可保存：同层时间重叠放行，不弹错误提示',
     ivCount() === 7 && ivStB.some(s => s.name === '压中间段（完全重叠）') && ivB.msg.includes('已添加'),
-    JSON.stringify({ msg: ivB.msg, n: ivCount() }));
+    JSON.stringify({ msg: ivB.msg, n: ivCount() }), {tier:'T1',inv:null,feat:'special'});
 
   const ivC = await ivAdd('压最后段', '2027-06-20', '2027-07-05');
   check('跨年重叠也能保存：与最后一段重叠且把任务周期延到 07-05',
     ivC.msg.includes('已添加') && ivCount() === 8 && (ivRow() || {}).end_date === '2027-07-05',
-    JSON.stringify({ msg: ivC.msg, n: ivCount(), end: (ivRow() || {}).end_date }));
+    JSON.stringify({ msg: ivC.msg, n: ivCount(), end: (ivRow() || {}).end_date }), {tier:'T1',inv:null,feat:'special'});
 
   const ivD = await ivAdd('尾段之后', '2027-07-01', '2027-07-02');
   const ivStD = JSON.parse((ivRow() || { stages: '[]' }).stages || '[]');
   check('尾段之后仍能加：任务周期按 min(开始) → max(结束) 收敛',
     ivStD.length === 9 && (ivRow() || {}).end_date === '2027-07-05',
-    JSON.stringify({ n: ivStD.length, end: (ivRow() || {}).end_date, msg: ivD.msg }));
+    JSON.stringify({ n: ivStD.length, end: (ivRow() || {}).end_date, msg: ivD.msg }), {tier:'T1',inv:null,feat:'special'});
 
   await js(`(function(){document.querySelector('#view [data-act="stage-edit"]').click();return 1})()`);
   await sleep(300);
@@ -784,7 +792,7 @@ async function main() {
   const ivRowE = JSON.parse((ivRow() || { stages: '[]' }).stages || '[]');
   check('改期到自己原来的日期：放行（自身不参与配对），第一段日期不变',
     ivE.msg.includes('已更新') && ivRowE[0].start === '2026-07-03' && ivRowE[0].end === '2026-09-30',
-    JSON.stringify({ msg: ivE.msg, first: ivRowE[0] }));
+    JSON.stringify({ msg: ivE.msg, first: ivRowE[0] }), {tier:'T1',inv:null,feat:'special'});
 
   /* 服务端同样是放行者：同层重叠不再是错误，只留「结束早于开始」「子段越界」「周期=包络」 */
   const ovStages = [
@@ -794,7 +802,7 @@ async function main() {
   const ivF = await ivPush({ tasks: [ivBody({ start: '2026-11-18', end: '2026-11-20', stages: ovStages })] });
   check('直调 /api/sync 保存两段完全重叠：服务端放行，阶段按原样落库',
     !(ivF.errors || []).length && ivCount() === 2,
-    JSON.stringify({ errors: ivF.errors, n: ivCount() }));
+    JSON.stringify({ errors: ivF.errors, n: ivCount() }), {tier:'T0',inv:null,feat:'special'});
 
   const ivG = await ivPush({ tasks: [ivBody({ start: '2026-11-18', end: '2026-11-20', stages: [
     { id: 'pw1', name: '父段', start: '2026-11-18', end: '2026-11-20' },
@@ -802,14 +810,14 @@ async function main() {
   ] })] });
   check('直调 /api/sync 塞子任务到父阶段窗口外：仍被服务端拒收',
     (ivG.errors || []).some(m => m.includes('超出所属阶段')) && ivCount() === 2,
-    JSON.stringify({ errors: ivG.errors, n: ivCount() }));
+    JSON.stringify({ errors: ivG.errors, n: ivCount() }), {tier:'T0',inv:['MOD-server-api/INV-2','MOD-tooling/INV-1'],feat:'special'});
 
   const ivI = await ivPush({ tasks: [ivBody({ start: '2026-11-18', end: '2026-11-20', stages: [
     { id: 'bk1', name: '倒着写的段', start: '2026-11-20', end: '2026-11-18' }
   ] })] });
   check('结束早于开始：仍被服务端拒收，库里的阶段不动',
     (ivI.errors || []).some(m => m.includes('结束早于开始')) && ivCount() === 2,
-    JSON.stringify({ errors: ivI.errors, n: ivCount() }));
+    JSON.stringify({ errors: ivI.errors, n: ivCount() }), {tier:'T0',inv:null,feat:'special'});
 
   const ivJ = await ivPush({ tasks: [ivBody({ start: '2026-11-18', end: '2026-11-20', stages: [
     { id: 'tp1', name: '父段', start: '2026-11-18', end: '2026-11-20' },
@@ -818,15 +826,15 @@ async function main() {
   ] })] });
   check('一父两子三段互相重叠：可保存（并行是正常排法）',
     !(ivJ.errors || []).length && ivCount() === 3,
-    JSON.stringify({ errors: ivJ.errors, n: ivCount() }));
+    JSON.stringify({ errors: ivJ.errors, n: ivCount() }), {tier:'T1',inv:null,feat:'special'});
 
   const ivH = await ivPush({ tasks: [ivBody({ start: '2026-11-18', end: '2026-11-19', stages: ovStages })] });
   check('任务周期短于阶段包络（max 结束）：仍被服务端拒收',
     (ivH.errors || []).some(m => m.includes('任务周期')) && ivCount() === 3,
-    JSON.stringify({ errors: ivH.errors, n: ivCount() }));
+    JSON.stringify({ errors: ivH.errors, n: ivCount() }), {tier:'T0',inv:'MOD-server-api/INV-3',feat:'special'});
 
   await ivPush({ del: { tasks: [IV] } });
-  check('阶段区间夹具已清理', !ivRow(), String(!!ivRow()));
+  check('阶段区间夹具已清理', !ivRow(), String(!!ivRow()), {tier:'T1',inv:null,feat:'special'});
   await js(`(()=>{const b=document.querySelector('.td-head [data-act=close]');if(b)b.click();return 'ok'})()`);
   await sleep(400);
   await nav('calendar');
@@ -856,7 +864,7 @@ async function main() {
   const beforeGap = drag.err ? -99 : dayGap(drag.before.start, drag.before.end);
   check('拖到未来工作日：整段平移，工期天数不变',
     !drag.err && !!afterDrag && afterDrag.start === drag.to && dayGap(afterDrag.start, afterDrag.end) === beforeGap,
-    JSON.stringify({ title: drag.title, before: drag.before, to: drag.to, after: afterDrag }));
+    JSON.stringify({ title: drag.title, before: drag.before, to: drag.to, after: afterDrag }), {tier:'T1',inv:null,feat:'calendar'});
 
   const pastDrag = await js(`(function(){
     const t=S.tasks.find(x=>x.id==='${drag.id}');
@@ -879,17 +887,44 @@ async function main() {
     const t=s.tasks.find(x=>x.id==='${drag.id}');return t?{start:t.start,end:t.end}:null})()`);
   check('拖到过去被拦下：当场说明原因，数据不动',
     !pastDrag.err && pastDrag.no && pastDrag.hint.includes('不能拖到过去') && !!afterPast && afterPast.start === afterDrag.start,
-    JSON.stringify({ past: pastDrag, after: afterPast }));
+    JSON.stringify({ past: pastDrag, after: afterPast }), {tier:'T1',inv:null,feat:'calendar'});
 
-  const stageDrag = await js(`(function(){
-    const t=S.tasks.find(x=>x.type==='special'&&x.ownerNo===S.me.no&&(x.stages||[]).length>=2&&x.stages.every(s=>s.start&&s.end));
-    if(!t) return {err:'没有可测的专项'};
-    const i=t.stages.length-1, st=t.stages[i], prev=t.stages[i-1];
-    const chip=[...document.querySelectorAll('[data-drag]')].find(e=>{const d=JSON.parse(e.dataset.drag);return d.id===t.id&&d.s===i});
+  /* 阶段拖动的锚点必须落在「日历可见窗口」里：月视图固定是「上月 26 日 → 当月最后一天」，
+     不是「当月 1 日 → 当月最后一天」。以前这里随手挑第一条专项的末段，而示例数据按「今天 +N 天」
+     推日期，遇到周末会被顺延——末段就此跨到次月，卡片根本不在窗口里，用例在每月末自动变红一次
+     （2026-11-20 就是这样：同一棵树前一天绿、第二天红，与并发无关；issues #7 同一类「锚点不稳」）。
+     现在自己造一对相邻阶段：日期从 TODAY 往后推，并保证两块都在当前窗口内。
+     当月剩下不足 4 天时整对排到下个月——窗口从「本月 26 日」起，仍然覆盖得住。 */
+  const SD = 't_e2e_stage_drag';
+  const sdToday = await js('TODAY');
+  const sdY = Number(sdToday.slice(0, 4)), sdM = Number(sdToday.slice(5, 7)), sdD = Number(sdToday.slice(8, 10));
+  const sdMonthDays = new Date(Date.UTC(sdY, sdM, 0)).getUTCDate();
+  const sdNext = sdMonthDays - sdD < 4;
+  const sdBaseY = sdNext ? (sdM === 12 ? sdY + 1 : sdY) : sdY;
+  const sdBaseM = sdNext ? (sdM === 12 ? 1 : sdM + 1) : sdM;
+  const sdYmd = (y, mm, dd) => `${y}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  const sdA = sdNext ? [sdYmd(sdBaseY, sdBaseM, 4), sdYmd(sdBaseY, sdBaseM, 6)]
+    : [sdToday, addDaysStr(sdToday, 1)];
+  const sdB = sdNext ? [sdYmd(sdBaseY, sdBaseM, 7), sdYmd(sdBaseY, sdBaseM, 9)]
+    : [addDaysStr(sdToday, 2), addDaysStr(sdToday, 3)];
+  const sdPush = async (b) => (await apiAs('1012', '/api/sync', Object.assign({ me: '1012' }, b))).json;
+  await sdPush({ del: { tasks: [SD] } });
+  const sdMk = await sdPush({ tasks: [{
+    id: SD, ownerNo: '1012', assigneeNo: '1012', type: 'special', title: 'E2E阶段拖动',
+    start: sdA[0], end: sdB[1], status: 'doing',
+    stages: [{ id: 'sd1', name: '前一段', start: sdA[0], end: sdA[1] },
+      { id: 'sd2', name: '后一段', start: sdB[0], end: sdB[1] }]
+  }] });
+
+  const stageDrag = ((sdMk && sdMk.errors) || []).length ? { err: '阶段拖动夹具没建成：' + JSON.stringify(sdMk.errors) }
+    : await js(`(async()=>{
+    await refresh(true);
+    calCursor='${sdYmd(sdBaseY, sdBaseM, 1)}'; selDay=TODAY; view='calendar'; render();
+    const chip=[...document.querySelectorAll('[data-drag]')].find(e=>{const d=JSON.parse(e.dataset.drag);return d.id==='${SD}'&&d.s===1});
     if(!chip) return {err:'日历里没有这个阶段的卡片'};
     const cell=[...document.querySelectorAll('[data-date]')]
-      .filter(c=>c.dataset.date<st.start&&c.dataset.date<=prev.end&&c.dataset.date>=TODAY)
-      .sort((a,b)=>a.dataset.date<b.dataset.date?-1:1)[0];
+      .filter(c=>c.dataset.date<'${sdB[0]}'&&c.dataset.date<='${sdA[1]}'&&c.dataset.date>=TODAY)
+      .sort((a,b)=>a.dataset.date>b.dataset.date?-1:1)[0];
     if(!cell) return {err:'找不到能触发重叠的可见日期'};
     const dt=new DataTransfer();
     chip.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));
@@ -897,7 +932,7 @@ async function main() {
     const hint=(document.querySelector('#dragHint')||{}).textContent||'';
     const no=cell.classList.contains('drop-no');
     cell.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
-    return {id:t.id, i:i, name:st.name, hint:hint, no:no, date:cell.dataset.date, before:{start:st.start,end:st.end}};
+    return {id:'${SD}', i:1, name:'后一段', hint:hint, no:no, date:cell.dataset.date, before:{start:'${sdB[0]}',end:'${sdB[1]}'}};
   })()`);
   await sleep(1200);
   const stageAfter = stageDrag.err ? null : await js(`(async()=>{const s=await (await fetch('/api/state?me=1012')).json();
@@ -906,7 +941,12 @@ async function main() {
   check('阶段拖到与前一段重叠：放行（并行），不弹黄提示，日期按拖动更新',
     !stageDrag.err && !stageDrag.no && !stageDrag.hint.includes('重叠')
       && !!stageAfter && stageAfter.start === stageDrag.date,
-    JSON.stringify({ drag: stageDrag, after: stageAfter }));
+    JSON.stringify({ drag: stageDrag, after: stageAfter }), {tier:'T1',inv:null,feat:'calendar'});
+
+  /* 夹具用完即删；日历回到当月，后面「常规工作拖不到非工作日」要靠当月窗口里的常规卡片 */
+  await sdPush({ del: { tasks: [SD] } });
+  await js(`(async()=>{await refresh(true);calCursor=monthStart(TODAY);selDay=TODAY;view='calendar';render();return 'ok'})()`);
+  await sleep(400);
 
   const routineDrag = await js(`(function(){
     const chips=[...document.querySelectorAll('[data-drag]')].map(e=>({el:e,d:JSON.parse(e.dataset.drag)}));
@@ -925,7 +965,7 @@ async function main() {
   })()`);
   await sleep(900);
   check('常规工作拖不到非工作日：提示去改规则',
-    !routineDrag.err && routineDrag.no && routineDrag.hint.includes('工作日'), JSON.stringify(routineDrag));
+    !routineDrag.err && routineDrag.no && routineDrag.hint.includes('工作日'), JSON.stringify(routineDrag), {tier:'T1',inv:null,feat:'calendar'});
 
   /* ---------- 8 列表里直接改状态（暂缓不用进详情） ---------- */
   const qst = await js(`(function(){
@@ -946,7 +986,7 @@ async function main() {
       const t=s.tasks.find(x=>x.id==='${qst.id}');return t?t.status:null})()`);
   }
   check('任务行里直接选「暂缓」即可落库，不用点进详情',
-    !qst.err && qst.opt.includes('暂缓') && qstDb === 'paused', JSON.stringify({ row: qst.title, opt: qst.opt, db: qstDb }));
+    !qst.err && qst.opt.includes('暂缓') && qstDb === 'paused', JSON.stringify({ row: qst.title, opt: qst.opt, db: qstDb }), {tier:'T0',inv:null,feat:'special'});
 
   /* 常规实例也能直接改状态（今天做不完就挂暂缓，不该逼人进详情） */
   const rq = await js(`(function(){
@@ -967,8 +1007,9 @@ async function main() {
       const t=s.tasks.find(x=>x.id==='${rq.id}');return t?t.status:null})()`);
   }
   check('常规任务也能在列表里设状态（暂缓落库）',
-    !rq.err && rq.opt.includes('暂缓') && rqDb === 'paused', JSON.stringify({ row: rq.title, db: rqDb, err: rq.err }));
+    !rq.err && rq.opt.includes('暂缓') && rqDb === 'paused', JSON.stringify({ row: rq.title, db: rqDb, err: rq.err }), {tier:'T1',inv:null,feat:'special'});
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
   /* 再挑一条设成进行中，凑齐四种状态给视觉断言用 */
   const rd = await js(`(function(){
     const t0=S.tasks.find(x=>x.type==='routine'&&isMineTask(x)&&x.status==='todo'&&x.start===TODAY);
@@ -999,11 +1040,11 @@ async function main() {
   check('状态用左侧色条区分：待开展灰、进行中蓝、暂缓橙、已完成绿',
     cv.has.done && cv.has.doing && cv.has.paused && cv.has.todo && cv.barWidth === '3px' &&
     new Set([cv.bar.todo, cv.bar.doing, cv.bar.paused, cv.bar.done]).size === 4,
-    JSON.stringify(cv.bar));
+    JSON.stringify(cv.bar), {tier:'T1',inv:null,feat:'special'});
   check('状态还有短文字：进行中 / 暂缓 / 已完成直接写明，已完成标题划掉',
     cv.text.todo === '' && cv.text.doing === '进行中' && cv.text.paused === '暂缓' &&
     cv.text.done === '已完成' && cv.doneDeco.includes('line-through'),
-    JSON.stringify({ text: cv.text, deco: cv.doneDeco }));
+    JSON.stringify({ text: cv.text, deco: cv.doneDeco }), {tier:'T1',inv:null,feat:'special'});
   const srcVis = await js(`(function(){
     /* 当月不一定四种来源都有，用离屏探针核对四套固定配色，避免演示数据变化造成假红 */
     const host=document.createElement('div'); host.style.display='none'; document.body.append(host);
@@ -1021,12 +1062,12 @@ async function main() {
     temp:{bg:'rgb(255, 244, 227)',color:'rgb(180, 83, 9)'}};
   check('来源恢复最初的底色和字色：发布蓝、常规青、专项紫、临时橙',
     Object.keys(srcExpected).every(k=>!!srcVis[k]&&srcVis[k].bg===srcExpected[k].bg&&srcVis[k].color===srcExpected[k].color),
-    JSON.stringify(srcVis));
+    JSON.stringify(srcVis), {tier:'T1',inv:null,feat:'special'});
   check('图例分开写来源与状态，并列出已逾期',
     cv.legend.includes('来源') && cv.legend.includes('状态') &&
     ['发布','常规','专项','临时'].every(x=>cv.legend.includes(x)) &&
     ['待开展','进行中','暂缓','已完成','已逾期'].every(x=>cv.legend.includes(x)),
-    JSON.stringify(cv.legend));
+    JSON.stringify(cv.legend), {tier:'T1',inv:null,feat:'special'});
 
   /* 逾期 = 红框 + 短文字，不盖住来源底色，也不丢进行中状态 */
   const lateOne = await js(`(function(){
@@ -1050,10 +1091,10 @@ async function main() {
     !lateOne.err && !!lateVis && !lateVis.err && lateVis.late === true &&
     lateVis.bg === srcExpected[lateOne.type].bg && lateVis.border === 'rgb(220, 38, 38)' &&
     lateVis.mark === '逾期' && lateVis.bar === cv.bar.doing,
-    JSON.stringify({ late: lateOne, vis: lateVis }));
+    JSON.stringify({ late: lateOne, vis: lateVis }), {tier:'T1',inv:null,feat:'special'});
   check('已完成的任务不会因为日期过了就变红框',
     !!lateVis && !!lateVis.done && lateVis.done.late === false && lateVis.done.border !== 'rgb(220, 38, 38)',
-    JSON.stringify(lateVis && lateVis.done));
+    JSON.stringify(lateVis && lateVis.done), {tier:'T1',inv:null,feat:'special'});
   await shot('17-cal-status');
   await js(`(()=>{const l=document.querySelector('.cal-legend');if(l)l.scrollIntoView({block:'end'});return 1})()`);
   await sleep(400);
@@ -1068,7 +1109,8 @@ async function main() {
     legendVis.sources.length === 4 && new Set(legendVis.sources).size === 4 &&
     legendVis.states.length === 4 && new Set(legendVis.states).size === 4 &&
     legendVis.lateBorder === 'rgb(220, 38, 38)',
-    JSON.stringify(legendVis));
+    JSON.stringify(legendVis), {tier:'T1',inv:null,feat:'special'});
+  } /* end T1-only */
   await js(`(()=>{window.scrollTo(0,0);return 1})()`);
 
   /* ---------- 9 分类改成手填 ---------- */
@@ -1088,7 +1130,7 @@ async function main() {
     const t=s.tasks.find(x=>x.title==='E2E 手填分类');return t?{cat1:t.cat1,cat2:t.cat2}:null})()`);
   check('新建任务时分类是查手填文本框，写什么存什么',
     !catTest.err && catTest.sels === 0 && !!catDb && catDb.cat1 === '自定义一级' && catDb.cat2 === '自定义二级',
-    JSON.stringify({ catTest, catDb }));
+    JSON.stringify({ catTest, catDb }), {tier:'T1',inv:null,feat:'special'});
 
   /* ---------- 7 清空后的空态仍然可用 ---------- */
   await nav('settings');
@@ -1096,7 +1138,7 @@ async function main() {
   await sleep(2200);
   await nav('today');
   const emptyHint = await txt('#view');
-  check('清空后今日待办有空态提示', emptyHint.includes('还没有安排') || emptyHint.includes('暂无'), emptyHint.replace(/\s+/g, ' ').slice(0, 120));
+  check('清空后今日待办有空态提示', emptyHint.includes('还没有安排') || emptyHint.includes('暂无'), emptyHint.replace(/\s+/g, ' ').slice(0, 120), {tier:'T1',inv:null,feat:'shell'});
 
   /* 真按一次回车：不是手动 dispatch submit，走浏览器的隐式提交（按钮已改成 type=button） */
   await js(`(function(){const t=document.querySelector('#qTitle'); t.focus(); t.value='自检临时任务'; return document.activeElement.id})()`);
@@ -1104,13 +1146,13 @@ async function main() {
   await S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await sleep(2200);
   const tempOk = (await txt('#view')).includes('自检临时任务');
-  check('空态下按回车可快速建临时任务', tempOk);
+  check('空态下按回车可快速建临时任务', tempOk, {tier:'T1',inv:null,feat:'shell'});
   const tempDb = await js(`(async()=>{const s=await (await fetch('/api/state?me=1012')).json();
     const x=(s.tasks||[]).find(t=>t.title==='自检临时任务');
     return x?{type:x.type,time:x.time,std:x.std,cat1:x.cat1,imp:x.imp}:null})()`);
   check('回车直接建：字段走默认（时间空、达成标准空、其他/临时、无优先级）',
     !!tempDb && tempDb.type === 'temp' && tempDb.time === '' && tempDb.std === '' && tempDb.cat1 === '其他' && tempDb.imp === null,
-    JSON.stringify(tempDb));
+    JSON.stringify(tempDb), {tier:'T1',inv:null,feat:'shell'});
 
   /* 快速录入条选日期：建明天的任务要落在明天，且不能混进今天的清单 */
   const dayTest = await js(`(function(){
@@ -1132,16 +1174,16 @@ async function main() {
     return {chip:l?l.textContent:'', date:d?d.value:null, hint:h?h.textContent:'', hintShown:h?getComputedStyle(h).display!=='none':false}})()`);
   check('快速录入条选明天：任务落在明天，不是写死今天',
     !!dayDb.start && dayDb.start === dayTest.target && dayDb.end === dayTest.target && dayDb.type === 'temp',
-    JSON.stringify({ ...dayTest, ...dayDb }));
+    JSON.stringify({ ...dayTest, ...dayDb }), {tier:'T1',inv:null,feat:'shell'});
   check('建的不是今天时，提示写明落在哪一天',
     dayToast.includes(dayTest.label) && !dayToast.includes('今日待办'),
-    JSON.stringify({ dayToast, expect: dayTest.label }));
+    JSON.stringify({ dayToast, expect: dayTest.label }), {tier:'T1',inv:null,feat:'shell'});
   check('明天的任务不进今日清单，日期 chip 记住上次选择并显示「明天」',
     !dayList.includes('自检明日任务') && chipInfo.chip === '明天' && chipInfo.date === dayTest.target,
-    JSON.stringify({ inList: dayList.includes('自检明日任务'), ...chipInfo }));
+    JSON.stringify({ inList: dayList.includes('自检明日任务'), ...chipInfo }), {tier:'T1',inv:null,feat:'shell'});
   check('非今天时按钮左侧提示「将建到哪天」',
     chipInfo.hintShown && chipInfo.hint.includes(dayTest.label),
-    JSON.stringify({ hint: chipInfo.hint, shown: chipInfo.hintShown }));
+    JSON.stringify({ hint: chipInfo.hint, shown: chipInfo.hintShown }), {tier:'T1',inv:null,feat:'shell'});
 
   /* 时间收成图标：填了显示 09:30，行高保持 32 */
   const timeUi = await js(`(function(){const t=document.querySelector('#qTime');
@@ -1151,14 +1193,14 @@ async function main() {
       btnW:+b.getBoundingClientRect().width.toFixed(1),
       rowH:+document.querySelector('#quickForm').getBoundingClientRect().height.toFixed(1)}})()`);
   check('时间默认收成图标，填后显示 09:30 且不把行撑高',
-    timeUi.text === '09:30' && timeUi.rowH <= 33, JSON.stringify(timeUi));
+    timeUi.text === '09:30' && timeUi.rowH <= 33, JSON.stringify(timeUi), {tier:'T1',inv:null,feat:'shell'});
 
   /* 刷新后「上次选择」必须失效，回到今天 */
   await goto(BASE);
   await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
   const fresh = await js(`(function(){const d=document.querySelector('#qDate'), l=document.querySelector('#qDateLabel');
     return {date:d?d.value:null, today:TODAY, label:l?l.textContent:null}})()`);
-  check('刷新页面后日期回到今天', fresh.date === fresh.today && fresh.label === '今天', JSON.stringify(fresh));
+  check('刷新页面后日期回到今天', fresh.date === fresh.today && fresh.label === '今天', JSON.stringify(fresh), {tier:'T1',inv:null,feat:'shell'});
 
   /* 按钮 = 细致设置：不建任务，只打开完整弹窗，并把标题/日期/时间带过去 */
   const detail = await js(`(async ()=>{
@@ -1181,7 +1223,7 @@ async function main() {
     detail.open && detail.afterLocal === detail.before && detail.afterServer === detail.before &&
     detail.title === '自检细节任务' && detail.start === detail.target &&
     detail.end === detail.target && detail.time === '10:15',
-    JSON.stringify(detail));
+    JSON.stringify(detail), {tier:'T1',inv:null,feat:'shell'});
 
   /* 取消不能把录入条里已经敲好的内容烧掉；再点一次仍应带着它打开 */
   await js(`document.querySelector('#modal [data-act=modal-cancel]').click();'ok'`);
@@ -1190,13 +1232,13 @@ async function main() {
     title:document.querySelector('#qTitle').value, n:S.tasks.filter(t=>t.title==='自检细节任务').length}})()`);
   check('取消弹窗：不建任务，录入条里的标题还在',
     !afterCancel.open && afterCancel.n === 0 && afterCancel.title === '自检细节任务',
-    JSON.stringify(afterCancel));
+    JSON.stringify(afterCancel), {tier:'T1',inv:null,feat:'shell'});
   await js(`document.querySelector('[data-act=qdetail]').click();'ok'`);
   const reopened = await js(`(function(){return {open:document.querySelector('#modalWrap').classList.contains('show'),
     title:document.querySelector('#f_title').value, time:document.querySelector('#f_time').value}})()`);
   check('再次打开弹窗仍然预填标题与时间',
     reopened.open && reopened.title === '自检细节任务' && reopened.time === '10:15',
-    JSON.stringify(reopened));
+    JSON.stringify(reopened), {tier:'T1',inv:null,feat:'shell'});
 
   await js(`(function(){document.querySelector('#f_std').value='周会上讲清楚本周结论';
     document.querySelector('#f_imp').value='3';
@@ -1211,7 +1253,7 @@ async function main() {
     detailDb.end === detail.target && detailDb.time === '10:15' &&
     detailDb.std === '周会上讲清楚本周结论' && detailDb.imp === 3 && detailDb.urg === 2 &&
     detailDb.cat1 === '其他',
-    JSON.stringify(detailDb));
+    JSON.stringify(detailDb), {tier:'T1',inv:null,feat:'shell'});
 
   await nav('routine');
   await js(`(function(){const bs=[...document.querySelectorAll('[data-act=new-rule]')];
@@ -1247,7 +1289,7 @@ async function main() {
     if(!ru) return {rule:false, inst:0};
     return {rule:true, inst:(s.tasks||[]).filter(t=>t.routineId===ru.id).length}})()`);
   check('空态下可新建常规规则', ruleInUi && ruleInDb.rule && ruleInDb.inst > 0,
-    ruleDiag || `界面=${ruleInUi} 库=${JSON.stringify(ruleInDb)}`);
+    ruleDiag || `界面=${ruleInUi} 库=${JSON.stringify(ruleInDb)}`, {tier:'T1',inv:null,feat:'shell'});
 
   await goto(BASE);
   await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
@@ -1262,13 +1304,13 @@ async function main() {
   await js(`(()=>{const b=document.querySelector('[data-act=rtab][data-tab=day]');if(b)b.click();return 'ok'})()`);
   await sleep(600);
   const ruleAlive = (await txt('#view')).includes('自检规则');
-  check('新建数据刷新后仍在', persistedTask && ruleAlive, `任务=${persistedTask} 规则=${ruleAlive} 现场=${JSON.stringify(persistDiag)}`);
+  check('新建数据刷新后仍在', persistedTask && ruleAlive, `任务=${persistedTask} 规则=${ruleAlive} 现场=${JSON.stringify(persistDiag)}`, {tier:'T0',inv:null,feat:'shell'});
 
   /* ---------- 7.4b 年常规：每年几月几日，今年与明年各一次 ---------- */
   await nav('routine');
   const yTab = await js(`(()=>{const b=document.querySelector('[data-act=rtab][data-tab=year]');if(!b)return false;b.click();return true})()`);
   await sleep(500);
-  check('年常规页签存在且可切换', yTab === true, String(yTab));
+  check('年常规页签存在且可切换', yTab === true, String(yTab), {tier:'T1',inv:null,feat:'routine'});
 
   await js(`(function(){const bs=[...document.querySelectorAll('[data-act=new-rule]')];
     const b=bs.find(x=>x.offsetParent!==null)||bs[0]; b.click(); return 'ok'})()`);
@@ -1283,7 +1325,7 @@ async function main() {
     const m=row.querySelector('.smonthno'); if(!m) return {err:'没有月份选择'};
     m.value='8'; row.querySelector('.sday').value='31'; row.querySelector('.spol').value='prev';
     return {month:m.value, day:row.querySelector('.sday').value}})()`);
-  check('年节点行有「月 / 日」输入', !yForm.err && yForm.month === '8' && yForm.day === '31', JSON.stringify(yForm));
+  check('年节点行有「月 / 日」输入', !yForm.err && yForm.month === '8' && yForm.day === '31', JSON.stringify(yForm), {tier:'T1',inv:null,feat:'routine'});
   await js(`document.querySelector('#modal [data-act=modal-ok]').click();'ok'`);
 
   /* 期望年份与生成窗口同口径：窗口起点后最近的一个 8/31 */
@@ -1303,11 +1345,11 @@ async function main() {
   check('年常规生成窗口内的那一次：id=ri_<rule>_YYYY、plan_date=YYYY-08-31',
     !!yState && yState.inst.length === 1 &&
     yState.inst[0].id === `ri_${yState.rule.id}_${expY}` && yState.inst[0].plan === `${expY}-08-31`,
-    JSON.stringify({ expY, yState }));
+    JSON.stringify({ expY, yState }), {tier:'T1',inv:null,feat:'routine'});
 
   const yCal = await js(`(function(){calMode='month';calCursor='${expY}-08-01';render();
     return document.querySelector('#view').innerText.includes('自检年规则')})()`);
-  check('年实例在日历目标月份可见', yCal === true, String(yCal));
+  check('年实例在日历目标月份可见', yCal === true, String(yCal), {tier:'T1',inv:null,feat:'routine'});
   /* 看完要把日历拨回今天，后面的拖拽/改期断言都以今天为基准 */
   await js(`(function(){calMode='month';calCursor=monthStart(TODAY);selDay=TODAY;render();return 1})()`);
 
@@ -1315,7 +1357,7 @@ async function main() {
     const s=await (await fetch('/api/state?me=1012')).json();
     const ru=(s.rules||[]).find(x=>x.title==='自检年规则');
     return (s.tasks||[]).filter(t=>t.routineId===ru.id).length})()`);
-  check('maintain 幂等：连续两次取 state 后年实例仍是 1 条', yIdem === 1, String(yIdem));
+  check('maintain 幂等：连续两次取 state 后年实例仍是 1 条', yIdem === 1, String(yIdem), {tier:'T1',inv:null,feat:'routine'});
 
   /* 改规则：日期改到 8/30，实例不能被删掉，id 与年份不变、plan_date 跟着变 */
   await nav('routine');
@@ -1337,7 +1379,7 @@ async function main() {
   check('改规则后年实例仍在（id 不变、plan_date 改到 08-30）',
     !!yEditOpen && !!yAfter && yAfter.length === 1 &&
     yAfter[0].id === `ri_${yState.rule.id}_${expY}` && yAfter[0].plan === `${expY}-08-30`,
-    JSON.stringify({ yEditOpen, yAfter }));
+    JSON.stringify({ yEditOpen, yAfter }), {tier:'T1',inv:null,feat:'routine'});
 
   /* 日/周/月回归：周期 key 形态一条都没变 */
   const reg = await js(`(async()=>{
@@ -1355,7 +1397,7 @@ async function main() {
   check('日/周/月周期 key 形态不变（日=YYYY-MM-DD、周=YYYY-MM-DD、月=YYYY-MM）',
     oneKey(reg.day, /^ri_r_e2e_day_\d{4}-\d{2}-\d{2}$/) &&
     oneKey(reg.week, /^ri_r_e2e_week_\d{4}-\d{2}-\d{2}$/) &&
-    oneKey(reg.month, /^ri_r_e2e_month_\d{4}-\d{2}$/), JSON.stringify(reg));
+    oneKey(reg.month, /^ri_r_e2e_month_\d{4}-\d{2}$/), JSON.stringify(reg), {tier:'T1',inv:null,feat:'routine'});
 
   const badRule = await js(`(async()=>{
     const post=async body=>{const r=await (await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();return (r.errors||[]).join('|')};
@@ -1364,14 +1406,14 @@ async function main() {
       noMonth: await post({me:'1012',rules:[{id:'r_e2e_bad2',title:'自检坏年规则',cycle:'year',policy:'prev',active:true,steps:[{name:'',day:3,time:'09:00',policy:'prev'}]}]})
     }})()`);
   check('服务端拒收未知周期与「缺几月几日」的年规则，并回可读原因',
-    /quarter/.test(badRule.quarter) && /几月几日/.test(badRule.noMonth), JSON.stringify(badRule));
+    /quarter/.test(badRule.quarter) && /几月几日/.test(badRule.noMonth), JSON.stringify(badRule), {tier:'T0',inv:null,feat:'routine'});
 
   const yClean = await js(`(async()=>{
     const del={rules:[${JSON.stringify(yState.rule.id)},'r_e2e_day','r_e2e_week','r_e2e_month']};
     await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:'1012',del})});
     const s=await (await fetch('/api/state?me=1012')).json();
     return (s.tasks||[]).filter(t=>del.rules.includes(t.routineId)).length})()`);
-  check('删除年规则后它的实例一起清掉', yClean === 0, String(yClean));
+  check('删除年规则后它的实例一起清掉', yClean === 0, String(yClean), {tier:'T1',inv:null,feat:'routine'});
   /* 后面的 7.5 要删的是「日常规」那条，把页签切回 day */
   await js(`(()=>{const b=document.querySelector('[data-act=rtab][data-tab=day]');if(b)b.click();return 1})()`);
   await sleep(500);
@@ -1397,7 +1439,7 @@ async function main() {
   }
   check('删除规则 = 连同安排彻底清掉',
     /删除/.test(String(delDlg.dialog || '')) && goneDb.rules === 0 && goneDb.inst === 0,
-    JSON.stringify({ dlg: delDlg, db: goneDb }).slice(0, 240));
+    JSON.stringify({ dlg: delDlg, db: goneDb }).slice(0, 240), {tier:'T1',inv:null,feat:'routine'});
 
   /* ---------- 8 载入示例数据恢复 ---------- */
   await nav('settings');
@@ -1418,7 +1460,7 @@ async function main() {
     restored = await js(`(function(){return {rows:document.querySelectorAll('.trow').length,
       sub:document.querySelectorAll('#view table tbody tr').length}})()`);
   }
-  check('载入示例数据可用', restored.rows >= 1 && restored.sub >= 1, JSON.stringify(restored));
+  check('载入示例数据可用', restored.rows >= 1 && restored.sub >= 1, JSON.stringify(restored), {tier:'T1',inv:null,feat:'routine'});
   await shot('02-after-restore');
 
   /* ---------- 8.5 停用 = 只停今后，已有安排保留；不设「清空实例」按钮 ---------- */
@@ -1437,7 +1479,7 @@ async function main() {
     card.querySelector('[data-act=rule-toggle]').click();
     return {id:r.id, n, kept, future:n-kept, noClearBtn};
   })()`);
-  check('常规卡上没有「清空实例」按钮', beforeStop.noClearBtn === true, JSON.stringify(beforeStop).slice(0, 200));
+  check('常规卡上没有「清空实例」按钮', beforeStop.noClearBtn === true, JSON.stringify(beforeStop).slice(0, 200), {tier:'T1',inv:null,feat:'routine'});
 
   let afterStop = { active: 'skipped', left: -1 };
   if (beforeStop.id) {
@@ -1453,7 +1495,7 @@ async function main() {
   check('停用只停今后：今天及以前保留，明天以后撤掉',
     !!beforeStop.id && beforeStop.n > 0 && beforeStop.future > 0 &&
     afterStop.active === false && afterStop.left === beforeStop.kept,
-    `停用前 ${beforeStop.n} 条（其中未来 ${beforeStop.future}）→ 应留 ${beforeStop.kept}，实际 ${JSON.stringify(afterStop)}`);
+    `停用前 ${beforeStop.n} 条（其中未来 ${beforeStop.future}）→ 应留 ${beforeStop.kept}，实际 ${JSON.stringify(afterStop)}`, {tier:'T1',inv:null,feat:'routine'});
 
   if (beforeStop.id) {
     await goto(BASE);
@@ -1464,7 +1506,7 @@ async function main() {
     const stopCard = await js(`(function(){const c=[...document.querySelectorAll('.rule-card')].find(x=>x.innerText.includes('部门晨会'));
       return c?c.innerText.replace(/\\s+/g,' ').slice(0,220):'card-missing'})()`);
     check('停用状态刷新后仍显示「已停用 · 已有安排保留」',
-      /已停用/.test(stopCard) && /保留/.test(stopCard) && /启用/.test(stopCard), String(stopCard).slice(0, 170));
+      /已停用/.test(stopCard) && /保留/.test(stopCard) && /启用/.test(stopCard), String(stopCard).slice(0, 170), {tier:'T1',inv:null,feat:'routine'});
 
     /* 恢复启用，保证后续用例有数据 */
     await js(`(function(){const c=[...document.querySelectorAll('.rule-card')].find(x=>x.innerText.includes('部门晨会'));
@@ -1476,18 +1518,19 @@ async function main() {
         const rule=s.rules.find(x=>x.id==='${beforeStop.id}');
         return {active:rule?rule.active:'missing', n:s.tasks.filter(t=>t.routineId==='${beforeStop.id}').length}})()`);
     }
-    check('重新启用后恢复生成', reOn.active === true && reOn.n > afterStop.left, JSON.stringify(reOn));
+    check('重新启用后恢复生成', reOn.active === true && reOn.n > afterStop.left, JSON.stringify(reOn), {tier:'T1',inv:null,feat:'routine'});
   }
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
   /* ---------- 8.5 版本号与更新记录 ---------- */
   await nav('today');
   const meta = await js(`(async()=>{const r=await fetch('/api/version');return r.json()})()`);
   check('/api/version 带上本次更新内容', !!(meta.changelog && meta.changelog.items && meta.changelog.items.length),
-    'semver=' + meta.semver + ' title=' + ((meta.changelog || {}).title || '无'));
+    'semver=' + meta.semver + ' title=' + ((meta.changelog || {}).title || '无'), {tier:'T1',inv:null,feat:'version'});
   const chip = await js(`(function(){const c=document.querySelector('#appVer');
     return {hidden:c.hidden,text:c.textContent.trim()}})()`);
   check('顶栏常驻版本号', !chip.hidden && chip.text === 'v' + meta.semver,
-    JSON.stringify(chip) + ' 期望 v' + meta.semver);
+    JSON.stringify(chip) + ' 期望 v' + meta.semver, {tier:'T1',inv:null,feat:'version'});
 
   await js(`document.querySelector('#appVer').click();'ok'`);
   const dlgOpen = await waitFor(`document.querySelector('.cv-overlay')`);
@@ -1496,32 +1539,33 @@ async function main() {
     return {title:o.querySelector('.cv-title').innerText.replace(/\\s+/g,' '),
       versions:[...o.querySelectorAll('.cv-ver-h')].map(x=>x.innerText.replace(/\\s+/g,' ')),
       curBadged:!!o.querySelector('.cv-ver-h .cv-badge')}})()`);
-  check('点版本号打开历次更新', dlgOpen && !!hist && hist.versions.length >= 2, JSON.stringify(hist).slice(0, 220));
+  check('点版本号打开历次更新', dlgOpen && !!hist && hist.versions.length >= 2, JSON.stringify(hist).slice(0, 220), {tier:'T1',inv:null,feat:'version'});
   const histApi = await js(`(async()=>{const r=await fetch('/api/changelog');const d=await r.json();
     return d.versions.map(v=>v.version)})()`);
   check('历次更新倒序、当前版本带徽章',
     !!hist && hist.versions.length === histApi.length && histApi.length >= 2
       && hist.versions.every((t, i) => t.includes(histApi[i])) && hist.curBadged
       && hist.versions[0].includes(meta.semver),
-    JSON.stringify({ ui: hist && hist.versions, api: histApi }));
+    JSON.stringify({ ui: hist && hist.versions, api: histApi }), {tier:'T1',inv:null,feat:'version'});
   await sleep(350);   // 等淡入动画结束，否则截到半透明中间帧
   await shot('09-changelog-history');  await js(`document.querySelector('.cv-overlay .btn.primary').click();'ok'`);
-  check('点「知道了」关闭弹窗', !(await js(`!!document.querySelector('.cv-overlay')`)));
+  check('点「知道了」关闭弹窗', !(await js(`!!document.querySelector('.cv-overlay')`)), {tier:'T1',inv:null,feat:'version'});
 
   await js(`localStorage.setItem('cadence_seen_version','0.0.9');'ok'`);
   await goto(BASE);
   const autoOpen = await waitFor(`document.querySelector('.cv-overlay')`, 8000);
   const autoTitle = await js(`(function(){const o=document.querySelector('.cv-overlay');
     return o ? o.innerText.replace(/\\s+/g,' ').slice(0,120) : ''})()`);
-  check('版本变化后自动弹本次更新', autoOpen && autoTitle.includes(((meta.changelog || {}).title) || '版本更新'), String(autoTitle).slice(0, 100));
+  check('版本变化后自动弹本次更新', autoOpen && autoTitle.includes(((meta.changelog || {}).title) || '版本更新'), String(autoTitle).slice(0, 100), {tier:'T1',inv:null,feat:'version'});
   await sleep(350);
   await shot('10-changelog-popup');
   await js(`document.querySelector('.cv-overlay .btn.primary').click();'ok'`);
   const seen = await js(`localStorage.getItem('cadence_seen_version')`);
-  check('看过之后写回当前版本', seen === meta.semver, String(seen));
+  check('看过之后写回当前版本', seen === meta.semver, String(seen), {tier:'T1',inv:null,feat:'version'});
 
   await goto(BASE); await sleep(1500);
-  check('同一版本不再打扰', !(await js(`!!document.querySelector('.cv-overlay')`)));
+  check('同一版本不再打扰', !(await js(`!!document.querySelector('.cv-overlay')`)), {tier:'T1',inv:null,feat:'version'});
+  } /* end T1-only */
 
   /* ---------- 9 下属身份 ---------- */
   await asUser('1002');
@@ -1535,7 +1579,7 @@ async function main() {
   check('下属身份登录 + 承接角标与待接收数一致',
     sub.name === '李明' && Number(sub.badge) === expectBadge
       && (expectBadge === 0 ? sub.hidden : !sub.hidden),
-    JSON.stringify(sub) + ' 期望角标=' + expectBadge);
+    JSON.stringify(sub) + ' 期望角标=' + expectBadge, {tier:'T0',inv:null,feat:'auth'});
   await nav('intake'); await shot('03-intake-sub');
 
   /* ---------- 9.2 上级派活 → 下属规划承接 → 上级仍能追踪（v0.4.0 修复项） ---------- */
@@ -1567,12 +1611,12 @@ async function main() {
   const carry = await js(`(function(){const el=document.querySelector('.carry');
     return el ? { id: el.dataset.id, txt: el.innerText.replace(/\\s+/g,' ') } : null})()`);
   check('上级在发布任务里看到承接后的进展', !!carry && carry.id === CARRIED && carry.txt.includes('50%'),
-    JSON.stringify(carry).slice(0, 160));
+    JSON.stringify(carry).slice(0, 160), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 行尾按钮：说的是「查看」，不是含糊的「管理」 */
   const rowBtn = await js(`(function(){const b=[...document.querySelectorAll('#view table button[data-act="open"]')][0];
     return b ? b.innerText.trim() : ''})()`);
-  check('发布任务行尾按钮叫「查看」而不是「管理」', rowBtn === '查看', rowBtn);
+  check('发布任务行尾按钮叫「查看」而不是「管理」', rowBtn === '查看', rowBtn, {tier:'T1',inv:null,feat:'dispatch'});
 
   await js(`document.querySelector('.carry').click();'ok'`);
   await sleep(600);
@@ -1585,7 +1629,7 @@ async function main() {
   check('点开是整页详情（没有抽屉），抬头 4 个指标 + 两栏',
     detailShape.pageTitle === '任务详情' && detailShape.drawer === false
       && detailShape.kpis === 4 && detailShape.cols === 2 && detailShape.back,
-    JSON.stringify(detailShape));
+    JSON.stringify(detailShape), {tier:'T1',inv:null,feat:'dispatch'});
 
   const ro = await js(`(function(){const t=document.querySelector('#dTitle');
     return t ? { readonly: t.readOnly, val: t.value,
@@ -1595,7 +1639,7 @@ async function main() {
   check('承接任务对上级只读：没有表单控件，改用键值表展示，且标注「承接」而非「发布」',
     !!ro && ro.readonly === true && String(ro.tags).includes('承接') && !String(ro.tags).includes('发布')
       && ro.formFields <= 1 && ro.kv >= 5,
-    JSON.stringify(ro).slice(0, 200));
+    JSON.stringify(ro).slice(0, 200), {tier:'T0',inv:null,feat:'dispatch'});
   await shot('11-assign-carry');
   await js(`document.querySelector('.td-head [data-act="close"]').click();'ok'`);
   await sleep(300);
@@ -1619,30 +1663,31 @@ async function main() {
   check('还没接收就想把它推进到进行中：写不进去，仍旧挂在发布人那边等接收',
     (autoPre.rows | 0) === 0 && (autoPre.errors || []).length >= 1
       && !!autoPreDb && autoPreDb.status === 'todo' && autoPreDb.intake === 'pending' && autoPreDb.owner === '1012',
-    JSON.stringify({ rows: autoPre.rows, errors: autoPre.errors, db: autoPreDb }));
+    JSON.stringify({ rows: autoPre.rows, errors: autoPre.errors, db: autoPreDb }), {tier:'T0',inv:null,feat:'dispatch'});
 
   const autoAcc = await act('/api/task/accept', { me: '1002', id: AUTO });
   const autoAccDb = await js(`(function(){const j=${JSON.stringify(await stateAs('1002'))};
     const t=(j.tasks||[]).find(x=>x.id==='${AUTO}'); return t?{status:t.status,intake:t.intakeStatus,owner:t.ownerNo,type:t.type}:null})()`);
   check('接收之后才归他：所有权转过去、进他的专项，也没多出第二条任务',
     !!autoAcc.ok && !!autoAccDb && autoAccDb.owner === '1002' && autoAccDb.type === 'special'
-      && autoAccDb.intake === 'accepted', JSON.stringify(autoAccDb));
+      && autoAccDb.intake === 'accepted', JSON.stringify(autoAccDb), {tier:'T0',inv:null,feat:'dispatch'});
 
   await push('1002', { tasks: [Object.assign({ id: AUTO, status: 'doing', intakeStatus: 'accepted' }, AUTO_T)] });
   const auto = await js(`(function(){const j=${JSON.stringify(await stateAs('1002'))};
     const t=(j.tasks||[]).find(x=>x.id==='${AUTO}'); return t?{status:t.status,intake:t.intakeStatus}:null})()`);
   check('接完之后状态才改得动（进行中不会再和「待接收」并存）',
-    !!auto && auto.status === 'doing' && auto.intake !== 'pending', JSON.stringify(auto));
+    !!auto && auto.status === 'doing' && auto.intake !== 'pending', JSON.stringify(auto), {tier:'T1',inv:null,feat:'dispatch'});
 
   const mixed = ((await stateAs('1012')) || {}).tasks || [];
   check('全量数据里没有「进行中 + 待接收」的矛盾组合',
     mixed.filter(t=>t.intakeStatus==='pending'&&t.status!=='todo').length === 0,
-    JSON.stringify(mixed.filter(t=>t.intakeStatus==='pending'&&t.status!=='todo').map(t=>t.title)).slice(0, 120));
+    JSON.stringify(mixed.filter(t=>t.intakeStatus==='pending'&&t.status!=='todo').map(t=>t.title)).slice(0, 120), {tier:'T0',inv:null,feat:'dispatch'});
 
   await push('1012', { del: { tasks: [AUTO] } });
   await push('1002', { del: { tasks: [AUTO] } });
 
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
   /* ---------- 9.4 专项/临时不能指派给别人：承接人锁自己 ---------- */
   await asUser('1012');
   await nav('special'); await sleep(400);
@@ -1653,9 +1698,9 @@ async function main() {
     return { hasSelect: !!w.querySelector('select'), locked: (w.querySelector('.locked')||{}).innerText||'',
       typeSelect: !!document.querySelector('#modal #f_type'), typeLock: (tl||{}).innerText||'' }})()`);
   check('新建专项：承接人锁成「我」，没有下拉可选',
-    !!lock1 && lock1.hasSelect === false && lock1.locked.includes('我（本人）'), JSON.stringify(lock1).slice(0, 160));
+    !!lock1 && lock1.hasSelect === false && lock1.locked.includes('我（本人）'), JSON.stringify(lock1).slice(0, 160), {tier:'T1',inv:null,feat:'special'});
   check('新建专项：类型写死为「专项任务」，弹窗里没有可改的下拉',
-    !!lock1 && lock1.typeSelect === false && lock1.typeLock.includes('专项任务'), JSON.stringify(lock1).slice(0, 160));
+    !!lock1 && lock1.typeSelect === false && lock1.typeLock.includes('专项任务'), JSON.stringify(lock1).slice(0, 160), {tier:'T1',inv:null,feat:'special'});
   await shot('12-special-locked');
 
   await js(`(function(){document.querySelector('#f_title').value='E2E专项：只能归自己';
@@ -1664,7 +1709,7 @@ async function main() {
   const made = await js(`(async()=>{const j=await (await fetch('/api/state?me=1012')).json();
     const t=j.tasks.filter(x=>x.type==='special'&&x.title==='E2E专项：只能归自己').pop();
     return t?{id:t.id,type:t.type,owner:t.ownerNo,assignee:t.assigneeNo}:null})()`);
-  check('界面建出来的专项，承接人就是自己', !!made && made.assignee === '1012', JSON.stringify(made));
+  check('界面建出来的专项，承接人就是自己', !!made && made.assignee === '1012', JSON.stringify(made), {tier:'T1',inv:null,feat:'special'});
 
   if (made) {
     await js(`openTaskPage('${made.id}');'ok'`); await sleep(500);
@@ -1672,7 +1717,7 @@ async function main() {
       const l=document.querySelector('#view .locked');
       return { hasSelect: !!s, locked: (l||{}).innerText||'' }})()`);
     check('专项详情里也没有换人的下拉，只显示本人',
-      dr.hasSelect === false && dr.locked.includes('本人'), JSON.stringify(dr).slice(0, 160));
+      dr.hasSelect === false && dr.locked.includes('本人'), JSON.stringify(dr).slice(0, 160), {tier:'T1',inv:null,feat:'special'});
     await shot('13-special-drawer');
     await js(`document.querySelector('.td-head [data-act="close"]').click();'ok'`);
     await sleep(300);
@@ -1689,8 +1734,8 @@ async function main() {
       opts: w.querySelector('select') ? w.querySelector('select').options.length : 0,
       typeSelect: !!document.querySelector('#modal #f_type'), typeLock: (tl||{}).innerText||'' }})()`);
   check('新建发布任务：类型写死为「发布任务」，弹窗里没有可改的下拉',
-    !!lockA && lockA.typeSelect === false && lockA.typeLock.includes('发布任务'), JSON.stringify(lockA).slice(0, 160));
-  check('新建发布任务：承接人下拉还在，能选人', !!lockA && lockA.hasSelect && lockA.opts >= 2, JSON.stringify(lockA));
+    !!lockA && lockA.typeSelect === false && lockA.typeLock.includes('发布任务'), JSON.stringify(lockA).slice(0, 160), {tier:'T1',inv:null,feat:'dispatch'});
+  check('新建发布任务：承接人下拉还在，能选人', !!lockA && lockA.hasSelect && lockA.opts >= 2, JSON.stringify(lockA), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 不动类型直接建，落库必须是 assign——哪天有人把下拉加回来，这条会红 */
   await js(`(function(){document.querySelector('#f_title').value='E2E发布：只能是发布任务';
@@ -1701,7 +1746,7 @@ async function main() {
     const t=j.tasks.filter(x=>x.title==='E2E发布：只能是发布任务').pop();
     return t?{id:t.id,type:t.type,assignee:t.assigneeNo,intake:t.intakeStatus}:null})()`);
   check('发布页建出来的就是发布任务，承接人按选的人落库',
-    !!madeAssign && madeAssign.type === 'assign' && madeAssign.assignee === '1002', JSON.stringify(madeAssign));
+    !!madeAssign && madeAssign.type === 'assign' && madeAssign.assignee === '1002', JSON.stringify(madeAssign), {tier:'T1',inv:null,feat:'dispatch'});
   if (madeAssign) {
     await push('1012', { del: { tasks: [madeAssign.id] } });
     await push('1002', { del: { tasks: [madeAssign.id] } });
@@ -1732,7 +1777,7 @@ async function main() {
       firstWho:sw.value, whoOpts:sw.options.length };
   })()`);
   check('发布弹窗：每个一级阶段行都有「谁做」下拉，且能选人',
-    mdWho.rows === 2 && mdWho.whoSel === 2 && !!mdWho.firstWho && mdWho.whoOpts >= 2, JSON.stringify(mdWho));
+    mdWho.rows === 2 && mdWho.whoSel === 2 && !!mdWho.firstWho && mdWho.whoOpts >= 2, JSON.stringify(mdWho), {tier:'T1',inv:null,feat:'dispatch'});
   /* 窄屏：日期一组、操作一组，任何控件都不许被推出弹窗；也不许出现页面横向滚动条 */
   for (const w of [1024, 1280]) {
     await setViewport(w, 900);
@@ -1751,7 +1796,7 @@ async function main() {
     })()`);
     check(`窄屏 ${w}：发布弹窗阶段行不横向溢出，操作按钮都在可视区`,
       lay.pageScroll && lay.modalScroll && lay.allInside && lay.swhoMax === '132px' && !lay.falseText,
-      JSON.stringify(lay));
+      JSON.stringify(lay), {tier:'T1',inv:null,feat:'dispatch'});
   }
   await setViewport(1600, 1000);
   await shot('13b-assign-modal-who');
@@ -1768,12 +1813,12 @@ async function main() {
   check('发布弹窗两段同日期可保存，任务周期取包络（11-18 → 11-20）',
     !!mdTask2 && mdStages.filter(s => !s.pid).length === 2
       && mdTask2.start_date === '2026-11-18' && mdTask2.end_date === '2026-11-20',
-    JSON.stringify({ task: mdTask2 && { id: mdTask2.id, start: mdTask2.start_date, end: mdTask2.end_date }, tops: mdStages.filter(s => !s.pid).length }));
+    JSON.stringify({ task: mdTask2 && { id: mdTask2.id, start: mdTask2.start_date, end: mdTask2.end_date }, tops: mdStages.filter(s => !s.pid).length }), {tier:'T1',inv:'MOD-server-data/INV-3',feat:'dispatch'});
   const mdTop = mdStages.find(s => !s.pid && s.name === '并行段一') || {};
   check('阶段行选人 = 保存即派：子专项直接挂一级段，不再补同名二级节点',
     !!mdKid && mdKid.intake_status === 'pending' && mdKid.assignee_no === mdWho.firstWho
       && !!mdTop.id && mdKid.parent_stage_id === mdTop.id && !mdStages.some(s => s.pid),
-    JSON.stringify({ kid: mdKid, top: mdTop.id, stages: mdStages.map(s => ({ id: s.id, pid: s.pid, name: s.name })), picked: mdWho.firstWho }));
+    JSON.stringify({ kid: mdKid, top: mdTop.id, stages: mdStages.map(s => ({ id: s.id, pid: s.pid, name: s.name })), picked: mdWho.firstWho }), {tier:'T1',inv:'MOD-server-api/INV-7',feat:'dispatch'});
   if (mdTask) {
     await push('1012', { del: { tasks: [mdTask.id, mdKid && mdKid.id].filter(Boolean) } });
     await push('1003', { del: { tasks: [mdTask.id, mdKid && mdKid.id].filter(Boolean) } });
@@ -1798,7 +1843,8 @@ async function main() {
   const mdBadRow = dbGet("SELECT id FROM task WHERE title='E2E发布：倒着写'");
   check('发布弹窗：阶段结束早于开始仍被拒，弹窗不关、任务不落库',
     mdBadDate.modalOpen && mdBadDate.toast.includes('早于开始') && !mdBadRow,
-    JSON.stringify({ toast: mdBadDate.toast, modalOpen: mdBadDate.modalOpen, row: mdBadRow }));
+    JSON.stringify({ toast: mdBadDate.toast, modalOpen: mdBadDate.modalOpen, row: mdBadRow }), {tier:'T1',inv:null,feat:'dispatch'});
+  } /* end T1-only */
 
   /* 界面之外再兜一层：直接写接口把「专项 + 别人承接」塞进去。
      服务端按承接人定类型（决策①）：承接人是别人 → 这条只能是发布任务，
@@ -1811,7 +1857,7 @@ async function main() {
     return t?{assignee:t.assigneeNo,type:t.type,owner:t.ownerNo,intake:t.intakeStatus}:null})()`);
   check('绕过界面写「专项 + 承接人=别人」：按承接人落成发布任务，不会冒出别人的专项',
     !!guard && guard.assignee === '1002' && guard.type === 'assign'
-      && guard.owner === '1012' && guard.intake === 'pending', JSON.stringify(guard));
+      && guard.owner === '1012' && guard.intake === 'pending', JSON.stringify(guard), {tier:'T0',inv:null,feat:'dispatch'});
   await push('1012', { del: { tasks: [GUARD] } });
 
   /* 发布任务换承接人要真正落库（原来抽屉改完刷新就回去） */
@@ -1823,7 +1869,7 @@ async function main() {
   const swap = await js(`(async()=>{const j=await (await fetch('/api/state?me=1012')).json();
     const t=j.tasks.find(x=>x.id==='${SWAP}'); return t?{assignee:t.assigneeNo,intake:t.intakeStatus}:null})()`);
   check('发布任务换承接人真正落库，并重新变成待接收',
-    !!swap && swap.assignee === '1003' && swap.intake === 'pending', JSON.stringify(swap));
+    !!swap && swap.assignee === '1003' && swap.intake === 'pending', JSON.stringify(swap), {tier:'T1',inv:null,feat:'dispatch'});
   await push('1012', { del: { tasks: [SWAP] } });
   await push('1003', { del: { tasks: [SWAP] } });
 
@@ -1835,7 +1881,7 @@ async function main() {
   const blocks = await js(`[...document.querySelectorAll('#view .card-h h2')].map(h=>h.textContent.trim())`);
   check('发布页按「我发布的任务 → 下属常规 → 下属专项 → 我关注的任务」四块排',
     JSON.stringify(blocks) === JSON.stringify(['我发布的任务', '下属常规工作推进情况', '下属专项工作推进情况', '我关注的任务']),
-    JSON.stringify(blocks));
+    JSON.stringify(blocks), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 下属专项默认折叠：收着的时候一条专项都不渲染，点标题才展开 */
   const spFold = await js(`(function(){
@@ -1848,7 +1894,7 @@ async function main() {
   check('下属专项工作推进情况默认收起，一条不显示，标题可点',
     !!spFold && spFold.open === false && spFold.rows === 0 && spFold.clickable === true
       && spFold.hint.includes('默认收起'),
-    JSON.stringify(spFold).slice(0, 180));
+    JSON.stringify(spFold).slice(0, 180), {tier:'T1',inv:null,feat:'dispatch'});
 
   await js(`document.querySelector('#view .card-h.fold').click();'ok'`);
   await sleep(500);
@@ -1859,7 +1905,7 @@ async function main() {
       watchable:card.querySelectorAll('[data-act="watch-task"]').length,
       txt:card.innerText.replace(/\\s+/g,' ').slice(0,140)};})()`);
   check('点开后按下属列出各自的专项，每条都能「关注」',
-    spOpen.open === true && spOpen.rows >= 1 && spOpen.watchable >= 1, JSON.stringify(spOpen).slice(0, 200));
+    spOpen.open === true && spOpen.rows >= 1 && spOpen.watchable >= 1, JSON.stringify(spOpen).slice(0, 200), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 关注一条下属专项 → 出现在「我关注的任务」 */
   const watchedTitle = await js(`(function(){
@@ -1874,7 +1920,7 @@ async function main() {
     const rows=[...card.querySelectorAll('.follow-row')].map(r=>r.innerText.replace(/\\s+/g,' '));
     return {hit:rows.some(t=>t.includes(${JSON.stringify(watchedTitle)})), n:rows.length};})()`);
   check('关注一条下属专项后，它出现在「我关注的任务」里',
-    inFollow.hit === true, `关注=${watchedTitle} 列表=${inFollow.n}`);
+    inFollow.hit === true, `关注=${watchedTitle} 列表=${inFollow.n}`, {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 承接人：全公司可选，非下属与「没登录过」都标出来 */
   await js(`document.querySelector('[data-act="new"][data-type="assign"]').click();'ok'`);
@@ -1889,9 +1935,9 @@ async function main() {
   check('承接人下拉是全公司花名册，非下属照常可选并标「非下属」',
     !!dd && dd.n >= 7 && dd.has1001 === true && dd.nonSub.includes('1001')
       && JSON.stringify(dd.groups) === JSON.stringify(['我的下属', '其他同事']),
-    JSON.stringify(dd).slice(0, 220));
+    JSON.stringify(dd).slice(0, 220), {tier:'T1',inv:null,feat:'dispatch'});
   check('从没登录过工作台的人在下拉里标「未登录过」',
-    !!dd && dd.never.includes('1101') && dd.never.includes('1102'), JSON.stringify(dd && dd.never));
+    !!dd && dd.never.includes('1101') && dd.never.includes('1102'), JSON.stringify(dd && dd.never), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 派给没登录过的人：前端当场拦住，弹窗不关，一个字都不告诉「已派出」 */
   const blockedUi = await js(`(function(){
@@ -1905,7 +1951,7 @@ async function main() {
     return j.tasks.some(t=>t.title==='E2E派给没登录过的人')})()`);
   check('派给没登录过的人被拦下：弹窗不关、说明原因、任务没建出来',
     blockedUi.stillOpen === true && blockedToast.includes('还没有登录过工作台') && blockedDb === false,
-    JSON.stringify({ open: blockedUi.stillOpen, toast: blockedToast.slice(0, 60), created: blockedDb }));
+    JSON.stringify({ open: blockedUi.stillOpen, toast: blockedToast.slice(0, 60), created: blockedDb }), {tier:'T1',inv:'MOD-server-data/INV-1',feat:'dispatch'});
 
   await js(`document.querySelector('#modal [data-act="modal-cancel"]').click();'ok'`);
   await sleep(300);
@@ -1920,7 +1966,7 @@ async function main() {
     return {errors:j.errors||[], exists:st.tasks.some(t=>t.id==='t_e2e_block')};})()`);
   check('绕过界面直接调接口，派给没登录过的人也进不去，并带回原因',
     srvBlock.errors.length >= 1 && srvBlock.errors[0].includes('还没有登录过工作台') && srvBlock.exists === false,
-    JSON.stringify(srvBlock).slice(0, 200));
+    JSON.stringify(srvBlock).slice(0, 200), {tier:'T0',inv:'MOD-server-data/INV-1',feat:'dispatch'});
 
   /* 只能在本人名下建任务。
      老守卫判的是「owner 不是我 且 承接人不是我」——发一条
@@ -1941,7 +1987,7 @@ async function main() {
       atOther: (st.tasks || []).some(t => t.id === 'e2e_owner_guard') };
   })();
   check('替别人建任务被拒：对方名下不会多出一条「我自己都看不见」的活',
-    ownGuard.errors >= 1 && ownGuard.atOther === false, JSON.stringify(ownGuard));
+    ownGuard.errors >= 1 && ownGuard.atOther === false, JSON.stringify(ownGuard), {tier:'T0',inv:null,feat:'dispatch'});
 
   /* 不再要求发布人自己有直属上级。
      原来的写法是在 1012 身份下看「页面上有没有那条拦截」——可 1012 有上级（1001），
@@ -1958,7 +2004,7 @@ async function main() {
     return {bar:!!v.querySelector('.noauth-bar'), blocked:/先设置直属上级|暂不可用/.test(v.innerText),
       hasBtn:!!btn};})()`);
   check('没有直属上级的人也能进发布页、创建按钮可用（不再要求先设上级）',
-    noMgr.bar === false && noMgr.blocked === false && noMgr.hasBtn === true, JSON.stringify(noMgr));
+    noMgr.bar === false && noMgr.blocked === false && noMgr.hasBtn === true, JSON.stringify(noMgr), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 再验一步：真的建得出来。只验「按钮在」等于只验了半条 */
   const madeByNoMgr = await js(`(async()=>{
@@ -1975,7 +2021,7 @@ async function main() {
     return {created:!!row, owner:row&&row.ownerNo, blocked:/先设置直属上级/.test(document.body.innerText)};})()`);
   check('没有上级的人点创建真的能落地一条任务',
     madeByNoMgr.created === true && madeByNoMgr.owner === '1001' && madeByNoMgr.blocked === false,
-    JSON.stringify(madeByNoMgr));
+    JSON.stringify(madeByNoMgr), {tier:'T1',inv:null,feat:'dispatch'});
   await js(`(async()=>{const st=await (await fetch('/api/state?me=1001')).json();
     const row=(st.tasks||[]).find(x=>x.title==='E2E无上级也能派');
     if(row) await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -2005,7 +2051,7 @@ async function main() {
       picked:document.querySelector('#f_obs_picked').textContent.trim()};})()`);
   check('新建专项有「知情人」多选区，没登录过的人也在名单里、能选中',
     !!obsPick && obsPick.found === true && obsPick.marked === true && obsPick.picked.includes('1 人'),
-    JSON.stringify(obsPick).slice(0, 200));
+    JSON.stringify(obsPick).slice(0, 200), {tier:'T1',inv:null,feat:'dispatch'});
 
   const OBS_TASK = 'E2E专项：带知情人';
   await js(`(function(){
@@ -2016,7 +2062,7 @@ async function main() {
     const t=j.tasks.filter(x=>x.title===${JSON.stringify(OBS_TASK)}).pop();
     return t?{id:t.id,observers:t.observers}:null})()`);
   check('知情人选没登录过的人也不阻断，专项照常建成并记下名单',
-    !!obsSaved && obsSaved.observers.includes('1101'), JSON.stringify(obsSaved).slice(0, 160));
+    !!obsSaved && obsSaved.observers.includes('1101'), JSON.stringify(obsSaved).slice(0, 160), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 只改标题时，提交体里到底带不带 observers？
      这一条必须走**页面自己的保存路径**（`persist()`），不能直接 fetch：
@@ -2044,7 +2090,7 @@ async function main() {
     check('只改标题时，提交的那一份 body 里不带 observers（旧副本不会把名单写回去）',
       capBody.sent === true && capBody.hasObservers === false
         && capBody.title === OBS_TASK + '（改名）' && capBody.observers.includes('1101'),
-      JSON.stringify(capBody).slice(0, 240));
+      JSON.stringify(capBody).slice(0, 240), {tier:'T1',inv:null,feat:'dispatch'});
     await js(`document.querySelector('.td-head [data-act="close"]').click();'ok'`);
     await sleep(300);
     /* 名字改回来了，后面按原标题找这条 */
@@ -2068,7 +2114,7 @@ async function main() {
       return {rows, hit:rows.find(r=>r.txt.includes(${JSON.stringify(OBS_TASK)}))};})()`);
     check('别人让你知情的专项出现在「我关注的任务」，标「知情」并写明是谁让你知情',
       !!obsView.hit && obsView.hit.tag.trim() === '知情' && obsView.hit.txt.includes('让你知情'),
-      JSON.stringify(obsView.hit || {}).slice(0, 180));
+      JSON.stringify(obsView.hit || {}).slice(0, 180), {tier:'T1',inv:null,feat:'dispatch'});
 
     await js(`openTaskPage('${obsSaved.id}');'ok'`); await sleep(500);
     const obsRo = await js(`(function(){
@@ -2078,7 +2124,7 @@ async function main() {
         obsAdd:!!document.querySelector('#view [data-act="obs-add"]')};})()`);
     check('知情人打开这条专项是只读：改不了、也删不掉知情人',
       obsRo.readonly === true && obsRo.obsDel === 0 && obsRo.obsAdd === false,
-      JSON.stringify(obsRo));
+      JSON.stringify(obsRo), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 名单本身也是信息：知道「还有谁在知情」等于知道谁在被观察。
        只验「没有删按钮」不够——接口要是把名单回给知情人，页面照样能渲染出姓名。 */
@@ -2090,7 +2136,7 @@ async function main() {
     check('知情人拿不到名单：接口回给他的 observers 是空的，页面上也没有知情人人名',
       Array.isArray(obsLeak.observers) && obsLeak.observers.length === 0
         && obsLeak.flagged === true && obsLeak.pageHasObsCard === false,
-      JSON.stringify(obsLeak));
+      JSON.stringify(obsLeak), {tier:'T0',inv:null,feat:'dispatch'});
     await js(`document.querySelector('.td-head [data-act="close"]').click();'ok'`);
     await sleep(300);
 
@@ -2111,7 +2157,7 @@ async function main() {
        必须同时看到 rows=0 且有 errors——那才证明是归属校验挡的，而不是别的地方碰巧失败。 */
     check('知情人绕开界面直接提交：服务端明确拒收，标题和状态一个字没变',
       obsWrite.rows === 0 && obsWrite.errors >= 1
-        && obsWrite.title === OBS_TASK && obsWrite.status !== 'done', JSON.stringify(obsWrite));
+        && obsWrite.title === OBS_TASK && obsWrite.status !== 'done', JSON.stringify(obsWrite), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 服务端语义：请求体里没有这条任务/没有这个字段 ≠ 清空名单。
        注意这条**不测前端**——它手写的 body 本来就不带 observers，修复前后都绿；
@@ -2125,7 +2171,7 @@ async function main() {
       return { observers: (t && t.observers) || [], status: t && t.status };
     })();
     check('服务端：请求里没带 observers 就原样保留，不当成清空',
-      keepObs.observers.includes('1101') && keepObs.status === 'doing', JSON.stringify(keepObs));
+      keepObs.observers.includes('1101') && keepObs.status === 'doing', JSON.stringify(keepObs), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 跨级发布的闭环：派给非直接下属，对方接收后所有权转到他身上，发布人还得看得到。
        0.6.3 是靠「承接时另建一条 source_id 指回来的副本」解决的，0.7.0 改成所有权转移，
@@ -2152,7 +2198,7 @@ async function main() {
       cross.mkErr === 0 && cross.accOk === true && cross.planErr === 0 && cross.isSub === false
         && cross.visible === true && cross.owner === '1101' && cross.pub === '1012'
         && cross.type === 'special' && cross.stages === 1,
-      JSON.stringify(cross));
+      JSON.stringify(cross), {tier:'T0',inv:null,feat:'dispatch'});
     /* 清理也走 Node 侧：页面是 1101 的身份，带 me:1012 的页内请求会被会话门 403 挡掉，
        于是「删掉 1012 那条」根本没发生，下一轮就跑在脏数据上。 */
     await push('1101', { del: { tasks: ['e2e_cross_src'] } });
@@ -2201,7 +2247,7 @@ async function main() {
       return { has: (j.tasks || []).some(t => t.id === FLOW), notices: (j.notices || []).filter(n => n.taskId === FLOW).length };
     })());
     check('只指定了责任人、还没派发：他那边连这条任务都看不到',
-      preWho.has === false && preWho.notices === 0, JSON.stringify(preWho));
+      preWho.has === false && preWho.notices === 0, JSON.stringify(preWho), {tier:'T0',inv:null,feat:'dispatch'});
 
     await whoAmI('1002');
     await nav('intake'); await sleep(500);
@@ -2214,9 +2260,9 @@ async function main() {
         acceptBtn:!!document.querySelector('#view [data-act="intake-accept"]')};})()`);
     check('承接台：发布出去还没接的活落在「等你立项」，带一个「接收」按钮',
       intakeUi.pending.includes('E2E发布：分给两个人干') && intakeUi.acceptBtn === true,
-      JSON.stringify(intakeUi).slice(0, 220));
+      JSON.stringify(intakeUi).slice(0, 220), {tier:'T1',inv:null,feat:'dispatch'});
     check('承接台：派发之前「分给你的子任务」是空的（指定 ≠ 派发）',
-      intakeUi.subs.length === 0, JSON.stringify(intakeUi.subs));
+      intakeUi.subs.length === 0, JSON.stringify(intakeUi.subs), {tier:'T1',inv:null,feat:'dispatch'});
 
     await js(`document.querySelector('#view [data-act="intake-accept"][data-id="${FLOW}"]').click();'ok'`);
     await sleep(1300);
@@ -2226,7 +2272,7 @@ async function main() {
       return {owner:t&&t.ownerNo,type:t&&t.type,intake:t&&t.intakeStatus,rows:same};})()`);
     check('点「接收」：活转到自己名下、进专项工作，没有多出第二条任务',
       afterAcc.owner === '1002' && afterAcc.type === 'special'
-        && afterAcc.intake === 'accepted' && afterAcc.rows === 1, JSON.stringify(afterAcc));
+        && afterAcc.intake === 'accepted' && afterAcc.rows === 1, JSON.stringify(afterAcc), {tier:'T0',inv:null,feat:'dispatch'});
 
     await js(`openTaskPage('${FLOW}');'ok'`); await sleep(700);
     const dispatchUi = await js(`(function(){
@@ -2234,7 +2280,7 @@ async function main() {
       return {canEdit:!!ti && ti.readOnly === false,
         hasBtn:!!document.querySelector('#view [data-act="task-dispatch"]')};})()`);
     check('接收之后这条归「我」编辑：详情页出现「有子任务还没派发」的提示和派发按钮',
-      dispatchUi.canEdit === true && dispatchUi.hasBtn === true, JSON.stringify(dispatchUi));
+      dispatchUi.canEdit === true && dispatchUi.hasBtn === true, JSON.stringify(dispatchUi), {tier:'T1',inv:null,feat:'dispatch'});
     await js(`document.querySelector('#view [data-act="task-dispatch"]').click();'ok'`);
     await sleep(1400);
 
@@ -2245,36 +2291,36 @@ async function main() {
       !!dbC2 && !!dbC3 && dbC2.type === 'assign' && dbC2.owner_no === '1002' && dbC2.assignee_no === SUBW
         && dbC2.intake_status === 'pending' && dbC2.parent_task_id === FLOW && dbC2.parent_stage_id === 'f2'
         && !dbC2.stage_ref && dbC3.parent_stage_id === 'f3',
-      JSON.stringify([dbC2, dbC3].map(c => c && [c.id, c.type, c.owner_no, c.assignee_no, c.intake_status, c.parent_task_id, c.parent_stage_id])));
+      JSON.stringify([dbC2, dbC3].map(c => c && [c.id, c.type, c.owner_no, c.assignee_no, c.intake_status, c.parent_task_id, c.parent_stage_id])), {tier:'T0',inv:null,feat:'dispatch'});
     const dbParent = JSON.parse((dbGet('SELECT stages FROM task WHERE id=?', FLOW) || {}).stages || '[]');
     const dbF2 = dbParent.find(s => s.id === 'f2') || {};
     check('派发后父阶段的责任人清空、完成态不落库（否则同一条活会有两处负责与两处完成）',
-      !dbF2.who && !dbF2.whoAt && dbF2.done === false, JSON.stringify(dbF2));
+      !dbF2.who && !dbF2.whoAt && dbF2.done === false, JSON.stringify(dbF2), {tier:'T1',inv:'MOD-server-data/INV-4',feat:'dispatch'});
 
     const dis = await stateAs('1002');
     const pFlow = (dis.tasks || []).find(t => t.id === FLOW) || {};
     const pF2 = (pFlow.stages || []).find(s => s.id === 'f2') || {};
     check('派发人自己的列表里没有这条子专项：同一条活不会出现两次',
-      !(dis.tasks || []).some(t => t.id === childId('f2')), '可见任务 ' + (dis.tasks || []).length);
+      !(dis.tasks || []).some(t => t.id === childId('f2')), '可见任务 ' + (dis.tasks || []).length, {tier:'T0',inv:null,feat:'dispatch'});
     /* 0.16.0：摘要带上「下属自己的阶段计划」（上级可见一层），但只到这一层，
        计划节点上不能再挂 child；待接收时他还没拆，stages 是空的。 */
     check('父阶段挂的是摘要：待接收 + 进度 0；带下属阶段计划（只一层，节点不再挂 child）',
       !!pF2.child && pF2.child.intakeStatus === 'pending' && pF2.child.progress === 0
         && Array.isArray(pF2.child.stages) && pF2.child.stages.length === 0
         && pF2.child.stages.every(s => !('child' in s)),
-      JSON.stringify(pF2.child));
+      JSON.stringify(pF2.child), {tier:'T1',inv:null,feat:'dispatch'});
 
     const rec = await stateAs(SUBW);
     const recC2 = (rec.tasks || []).find(t => t.id === childId('f2')) || {};
     check('责任人那边只多出这一条子专项，看不到父任务本身',
       recC2.intakeStatus === 'pending' && !(rec.tasks || []).some(t => t.id === FLOW),
-      JSON.stringify({ id: recC2.id, intake: recC2.intakeStatus, hasParent: (rec.tasks || []).some(t => t.id === FLOW) }));
+      JSON.stringify({ id: recC2.id, intake: recC2.intakeStatus, hasParent: (rec.tasks || []).some(t => t.id === FLOW) }), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 接收前不进对方日历：pending assign 被 isMineTask 排除，日历里不该出现 */
     await whoAmI(SUBW);
     await nav('calendar'); await sleep(700);
     const calHas = await js(`document.querySelector('#view').innerText.includes('前半段')`);
-    check('接收前不进他的日历', calHas === false, '日历里出现了前半段=' + calHas);
+    check('接收前不进他的日历', calHas === false, '日历里出现了前半段=' + calHas, {tier:'T1',inv:null,feat:'dispatch'});
 
     await nav('intake'); await sleep(600);
     const subIntake = await js(`(function(){
@@ -2286,7 +2332,7 @@ async function main() {
         accept:!!document.querySelector('#view [data-act="intake-accept"][data-id="${childId('f2')}"]')};})()`);
     check('承接台：子专项落在「等你立项」，不是旧的「分给你的子任务」',
       subIntake.pending.some(s => s.includes('前半段')) && subIntake.subs.length === 0 && subIntake.accept === true,
-      JSON.stringify(subIntake).slice(0, 240));
+      JSON.stringify(subIntake).slice(0, 240), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 改派：待接收时换人，仍是同一条子专项，不产生第二条 */
     const re = await act('/api/task/dispatch', { me: '1002', id: FLOW, stageId: 'f3', who: LATER });
@@ -2294,12 +2340,12 @@ async function main() {
     check('改派：只换承接人，子专项还是同一条',
       re.ok === true && re.reassigned === true && reRow && reRow.assignee_no === LATER
         && dbGet('SELECT COUNT(*) c FROM task WHERE parent_task_id=? AND parent_stage_id=?', FLOW, 'f3').c === 1,
-      JSON.stringify({ re, assignee: reRow && reRow.assignee_no }));
+      JSON.stringify({ re, assignee: reRow && reRow.assignee_no }), {tier:'T1',inv:null,feat:'dispatch'});
     const stL = await stateAs(LATER);
     const stO = await stateAs(OTHERW);
     check('改派之后新承接人看得到、原承接人看不到了',
       (stL.tasks || []).some(t => t.id === childId('f3')) && !(stO.tasks || []).some(t => t.id === childId('f3')),
-      JSON.stringify({ later: (stL.tasks || []).some(t => t.id === childId('f3')), other: (stO.tasks || []).some(t => t.id === childId('f3')) }));
+      JSON.stringify({ later: (stL.tasks || []).some(t => t.id === childId('f3')), other: (stO.tasks || []).some(t => t.id === childId('f3')) }), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 界面上的撤回：待接收那一段给「撤回」，点完这一段回到未派发 */
     await whoAmI('1002');
@@ -2313,7 +2359,7 @@ async function main() {
         whoSel:!!(r&&r.querySelector('[data-act="stage-who"]'))};})()`);
     check('待接收那一段：给「撤回」和「改派」，不再出现「谁做」下拉',
       pendingRow.undo === true && pendingRow.reassign === true && pendingRow.tag.includes('待接收') && pendingRow.whoSel === false,
-      JSON.stringify(pendingRow));
+      JSON.stringify(pendingRow), {tier:'T1',inv:null,feat:'dispatch'});
     await js(`window.confirm=()=>true;'ok'`);
     await js(`document.querySelector('#view [data-act="stage-undispatch"][data-sid="f3"]').click();'ok'`);
     await sleep(1400);
@@ -2321,9 +2367,9 @@ async function main() {
     const undoParent = JSON.parse((dbGet('SELECT stages FROM task WHERE id=?', FLOW) || {}).stages || '[]');
     const undoF3 = undoParent.find(s => s.id === 'f3') || {};
     check('撤回：pending 子专项被收走，父阶段回到「已指定、未派发」，可以再派',
-      !afterUndo && undoF3.who === LATER && !undoF3.whoAt && !undoF3.done, JSON.stringify(undoF3));
+      !afterUndo && undoF3.who === LATER && !undoF3.whoAt && !undoF3.done, JSON.stringify(undoF3), {tier:'T1',inv:null,feat:'dispatch'});
     const stL2 = await stateAs(LATER);
-    check('撤回后对方那边这条也没了', !(stL2.tasks || []).some(t => t.id === childId('f3')));
+    check('撤回后对方那边这条也没了', !(stL2.tasks || []).some(t => t.id === childId('f3')), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 接收 f2 的子专项：从承接台点「接收」 */
     await whoAmI(SUBW);
@@ -2334,12 +2380,12 @@ async function main() {
     check('接收：pending 子任务变成自己名下的专项，父引用保留',
       accC2.type === 'special' && accC2.owner_no === SUBW && accC2.intake_status === 'accepted'
         && accC2.parent_task_id === FLOW && accC2.parent_stage_id === 'f2',
-      JSON.stringify([accC2.type, accC2.owner_no, accC2.intake_status, accC2.parent_task_id, accC2.parent_stage_id]));
+      JSON.stringify([accC2.type, accC2.owner_no, accC2.intake_status, accC2.parent_task_id, accC2.parent_stage_id]), {tier:'T0',inv:null,feat:'dispatch'});
     const pAfterAcc = ((await stateAs('1002')).tasks || []).find(t => t.id === FLOW) || {};
     const pAfterF2 = (pAfterAcc.stages || []).find(s => s.id === 'f2') || {};
     check('父阶段摘要跟着变：已接收、待开展、进度 0',
       pAfterF2.child && pAfterF2.child.intakeStatus === 'accepted' && pAfterF2.child.status === 'todo' && pAfterF2.child.progress === 0,
-      JSON.stringify(pAfterF2.child));
+      JSON.stringify(pAfterF2.child), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 子专项是独立专项，不是只读副本 */
     await js(`openTaskPage('${childId('f2')}');'ok'`); await sleep(700);
@@ -2349,7 +2395,7 @@ async function main() {
         del:!!document.querySelector('#view [data-act="task-del"]'),
         src:(document.querySelector('#view').innerText||'').includes('来自「E2E发布：分给两个人干」')};})()`);
     check('子专项是独立专项：标题可改、能自己删，详情写明来自哪一段',
-      childUi.editable === true && childUi.del === true && childUi.src === true, JSON.stringify(childUi));
+      childUi.editable === true && childUi.del === true && childUi.src === true, JSON.stringify(childUi), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 父方改自己那一段的日期，不会偷偷改掉子专项的计划 */
     await pushJ('1002', { tasks: [{ id: FLOW, ownerNo: '1002', assigneeNo: '1002', type: 'special',
@@ -2361,14 +2407,14 @@ async function main() {
       ] }] });
     const childPlan = dbGet('SELECT start_date,end_date FROM task WHERE id=?', childId('f2'));
     check('父方改那一段的日期只动父任务的排期，子专项自己的计划不被覆盖',
-      childPlan.start_date === d(0) && childPlan.end_date === d(2), JSON.stringify(childPlan));
+      childPlan.start_date === d(0) && childPlan.end_date === d(2), JSON.stringify(childPlan), {tier:'T0',inv:null,feat:'dispatch'});
 
     const lateRe = await act('/api/task/dispatch', { me: '1002', id: FLOW, stageId: 'f2', who: OTHERW });
     check('已接收的子专项不能再改派（本轮明确不做，接口要给可读原因）',
-      lateRe.ok === false && /接收/.test(lateRe.msg || ''), JSON.stringify(lateRe));
+      lateRe.ok === false && /接收/.test(lateRe.msg || ''), JSON.stringify(lateRe), {tier:'T1',inv:null,feat:'dispatch'});
     const lateUndo = await act('/api/task/undispatch', { me: '1002', id: FLOW, stageId: 'f2' });
     check('已接收的子专项不能撤回',
-      lateUndo.ok === false && /接收/.test(lateUndo.msg || ''), JSON.stringify(lateUndo));
+      lateUndo.ok === false && /接收/.test(lateUndo.msg || ''), JSON.stringify(lateUndo), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 清理：子专项归 1003，父任务归 1002，各自删各自的 */
     await push(SUBW, { del: { tasks: [childId('f2')] } });
@@ -2405,7 +2451,7 @@ async function main() {
         opts:sel?sel.querySelectorAll('option').length:0};})()`);
     check('一级阶段行直接出现「谁做」：带可见标签，不是只能悬停猜',
       topEntry.rows === 3 && topEntry.hasSel === true && topEntry.label === true && topEntry.opts >= 2,
-      JSON.stringify(topEntry));
+      JSON.stringify(topEntry), {tier:'T1',inv:null,feat:'dispatch'});
 
     const topPick = await js(`(async()=>{
       const rows=[...document.querySelectorAll('#view .stage:not(.sub)')];
@@ -2431,14 +2477,14 @@ async function main() {
     check('一级阶段行选人 = 子专项直接挂一级段（不再生成同名同起止的二级段）',
       !!topPick.topId && !!topPick.child && topPick.child.intake === 'pending'
         && topPick.child.assignee === '1003' && topPick.tops === 3 && topPick.stages === 3,
-      JSON.stringify(topPick).slice(0, 360));
+      JSON.stringify(topPick).slice(0, 360), {tier:'T1',inv:'MOD-server-api/INV-7',feat:'dispatch'});
     check('一级阶段本身不存 who：责任在子专项上',
-      topPick.topWho === null || topPick.topWho === undefined, 'topWho=' + topPick.topWho);
+      topPick.topWho === null || topPick.topWho === undefined, 'topWho=' + topPick.topWho, {tier:'T1',inv:'MOD-app-ui/INV-4',feat:'dispatch'});
     check('一级行显示「陈静 待接收」并给撤回/改派；页面上没有同名重复阶段行',
       topPick.topSelNow === false && topPick.topText.includes('陈静')
         && topPick.topText.includes('待接收') && topPick.topUndo === true
         && topPick.topReassign === true && topPick.dupRows === 0,
-      JSON.stringify({ sel: topPick.topSelNow, text: topPick.topText.slice(0, 80), undo: topPick.topUndo, re: topPick.topReassign, dup: topPick.dupRows }));
+      JSON.stringify({ sel: topPick.topSelNow, text: topPick.topText.slice(0, 80), undo: topPick.topUndo, re: topPick.topReassign, dup: topPick.dupRows }), {tier:'T1',inv:null,feat:'dispatch'});
 
     const dbTopStages = JSON.parse((dbGet('SELECT stages FROM task WHERE id=?', TOPW) || {}).stages || '[]');
     const dbTopNode = dbTopStages.find(s => !s.pid && s.name === '整段交给同事') || {};
@@ -2446,29 +2492,30 @@ async function main() {
     const dbTopChild = dbGet('SELECT * FROM task WHERE parent_task_id=?', TOPW);
     check('老数据一级阶段缺 id：派发时补上，子专项直接挂在这个一级段上',
       !!dbTopNode.id && !dbAnySub.id && !!dbTopChild && dbTopChild.parent_stage_id === dbTopNode.id,
-      JSON.stringify({ topId: dbTopNode.id, anySub: dbAnySub.id, child: dbTopChild && dbTopChild.parent_stage_id }));
+      JSON.stringify({ topId: dbTopNode.id, anySub: dbAnySub.id, child: dbTopChild && dbTopChild.parent_stage_id }), {tier:'T1',inv:null,feat:'dispatch'});
     check('服务端落地：pending 子专项带父引用、不写 stage_ref，一级段没有 who/done',
       !!dbTopChild && dbTopChild.type === 'assign' && dbTopChild.intake_status === 'pending'
         && dbTopChild.assignee_no === '1003' && !dbTopChild.stage_ref
         && !dbTopNode.who && !dbTopNode.done,
-      JSON.stringify(dbTopChild && [dbTopChild.type, dbTopChild.intake_status, dbTopChild.assignee_no, dbTopChild.stage_ref, dbTopNode.who, dbTopNode.done]));
+      JSON.stringify(dbTopChild && [dbTopChild.type, dbTopChild.intake_status, dbTopChild.assignee_no, dbTopChild.stage_ref, dbTopNode.who, dbTopNode.done]), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 直调接口的反向路径：入口只在一级行，服务端也要逐条拒。 */
     const reKids = await act('/api/task/dispatch', { me: '1012', id: TOPW, topStageId: dbTopNode.id, who: '1004' });
     check('反向：一级阶段已经派出去，再走一级入口被拒（不产生第二条）',
       reKids.ok === false && /子任务/.test(reKids.msg || '')
         && dbGet('SELECT COUNT(*) c FROM task WHERE parent_task_id=?', TOPW).c === 1,
-      JSON.stringify(reKids));
+      JSON.stringify(reKids), {tier:'T1',inv:'MOD-server-api/INV-5',feat:'dispatch'});
     const reNoWho = await act('/api/task/dispatch', { me: '1012', id: TOPW, topStageId: 'tw2', who: '' });
-    check('反向：一级入口不选人直接调用被拒', reNoWho.ok === false && /选一个人/.test(reNoWho.msg || ''), JSON.stringify(reNoWho));
+    check('反向：一级入口不选人直接调用被拒', reNoWho.ok === false && /选一个人/.test(reNoWho.msg || ''), JSON.stringify(reNoWho), {tier:'T1',inv:'MOD-server-api/INV-5',feat:'dispatch'});
     const reNotOwner = await act('/api/task/dispatch', { me: '1003', id: TOPW, topStageId: 'tw2', who: '1004' });
-    check('反向：非承接人不能借一级入口派发', reNotOwner.ok === false && /承接人/.test(reNotOwner.msg || ''), JSON.stringify(reNotOwner));
+    check('反向：非承接人不能借一级入口派发', reNotOwner.ok === false && /承接人/.test(reNotOwner.msg || ''), JSON.stringify(reNotOwner), {tier:'T0',inv:'MOD-server-api/INV-5',feat:'dispatch'});
     const reGhost = await act('/api/task/dispatch', { me: '1012', id: TOPW, topStageId: 'tw2', who: '000000' });
-    check('反向：花名册外的人不能被派', reGhost.ok === false && /花名册/.test(reGhost.msg || ''), JSON.stringify(reGhost));
+    check('反向：花名册外的人不能被派', reGhost.ok === false && /花名册/.test(reGhost.msg || ''), JSON.stringify(reGhost), {tier:'T0',inv:'MOD-server-api/INV-5',feat:'dispatch'});
     const reDone = await act('/api/task/dispatch', { me: '1012', id: TOPW, topStageId: 'tw3', who: '1003' });
     check('反向：已完成的一级阶段不能再交给别人（先把完成取消）',
-      reDone.ok === false && /已经完成/.test(reDone.msg || ''), JSON.stringify(reDone));
+      reDone.ok === false && /已经完成/.test(reDone.msg || ''), JSON.stringify(reDone), {tier:'T1',inv:'MOD-server-api/INV-5',feat:'dispatch'});
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
     /* 撤回：子专项直接挂在一级段上，收掉子专项即可，一级行「谁做」自动回来。 */
     await js(`window.confirm=()=>true;'ok'`);
     const undoUi = await js(`(async()=>{
@@ -2487,11 +2534,11 @@ async function main() {
         opts:sel?sel.querySelectorAll('option').length:0};})()`);
     check('撤回后：子专项删除、阶段一行不少，一级行「谁做」自动回来（不卡死）',
       undoUi.clicked === true && undoUi.subCount === 0 && undoUi.total === 3 && undoUi.autoLeft === false
-        && undoUi.topSel === true && undoUi.opts >= 2, JSON.stringify(undoUi));
+        && undoUi.topSel === true && undoUi.opts >= 2, JSON.stringify(undoUi), {tier:'T1',inv:'MOD-server-api/INV-6',feat:'dispatch'});
     const undoStages1 = JSON.parse((dbGet('SELECT stages FROM task WHERE id=?', TOPW) || {}).stages || '[]');
     check('撤回后服务端状态：pending 子专项已删除，阶段 JSON 没留下任何 auto 节点',
       !undoStages1.some(s => s.auto) && !dbGet('SELECT id FROM task WHERE parent_task_id=?', TOPW),
-      JSON.stringify(undoStages1));
+      JSON.stringify(undoStages1), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 撤回后再派同一人：一级入口还在，能立刻再派；派完又收起。 */
     const againSame = await js(`(async()=>{
@@ -2511,13 +2558,13 @@ async function main() {
         selGone:!(row2&&row2.querySelector('[data-act="stage-who-top"]'))};})()`);
     check('撤回后再派同一人：成功，一级入口再次收起',
       againSame.hasSel === true && againSame.assignee === '1003' && againSame.subCount === 0
-        && againSame.selGone === true, JSON.stringify(againSame));
+        && againSame.selGone === true, JSON.stringify(againSame), {tier:'T1',inv:'MOD-server-api/INV-6',feat:'dispatch'});
 
     const undo2 = await act('/api/task/undispatch', { me: '1012', id: TOPW, stageId: dbTopNode.id });
     check('第二次撤回：子专项收掉，阶段仍是三行、没有 auto 节点',
       undo2.ok === true && !dbGet('SELECT id FROM task WHERE parent_task_id=?', TOPW)
         && JSON.parse((dbGet('SELECT stages FROM task WHERE id=?', TOPW) || {}).stages || '[]').filter(s => !s.pid).length === 3,
-      JSON.stringify(undo2));
+      JSON.stringify(undo2), {tier:'T1',inv:'MOD-server-api/INV-6',feat:'dispatch'});
 
     /* 换另一人再派：一级入口同样可用；拿不存在的阶段 id 再派要被拒。 */
     const topAfter = JSON.parse((dbGet('SELECT stages FROM task WHERE id=?', TOPW) || {}).stages || '[]')
@@ -2526,10 +2573,10 @@ async function main() {
     const otherChild = dbGet('SELECT * FROM task WHERE parent_task_id=?', TOPW);
     check('撤回后换另一人：一级入口仍可派，子专项直接挂一级段',
       otherWho.ok === true && otherWho.n === 1 && !!otherChild && otherChild.assignee_no === '1004'
-        && otherChild.intake_status === 'pending' && otherChild.parent_stage_id === topAfter.id, JSON.stringify(otherWho));
+        && otherChild.intake_status === 'pending' && otherChild.parent_stage_id === topAfter.id, JSON.stringify(otherWho), {tier:'T1',inv:'MOD-server-api/INV-6',feat:'dispatch'});
     const stale = await act('/api/task/dispatch', { me: '1012', id: TOPW, topStageId: 'ps_gone', who: '1003' });
     check('反例：拿不存在的阶段 id 再派，服务端拒（找不到这一段）',
-      stale.ok === false && /找不到这一段/.test(stale.msg || ''), JSON.stringify(stale));
+      stale.ok === false && /找不到这一段/.test(stale.msg || ''), JSON.stringify(stale), {tier:'T1',inv:'MOD-server-api/INV-5',feat:'dispatch'});
 
     /* 临时任务即使有阶段也不允许走这条路（服务端拒，界面也不给入口）。 */
     await pushJ('1012', { tasks: [{
@@ -2538,8 +2585,9 @@ async function main() {
       stages: [{ id: 'tp1', pid: null, name: '临时段', start: d(0), end: d(0), done: false }]
     }] });
     const reTemp = await act('/api/task/dispatch', { me: '1012', id: TOPWT, topStageId: 'tp1', who: '1003' });
-    check('反向：临时任务不拆阶段，一级入口被拒', reTemp.ok === false && /不拆阶段/.test(reTemp.msg || ''), JSON.stringify(reTemp));
+    check('反向：临时任务不拆阶段，一级入口被拒', reTemp.ok === false && /不拆阶段/.test(reTemp.msg || ''), JSON.stringify(reTemp), {tier:'T1',inv:'MOD-server-api/INV-5',feat:'dispatch'});
     await push('1012', { del: { tasks: [otherChild && otherChild.id, TOPWT].filter(Boolean) } });
+  } /* end T1-only */
     await push('1012', { del: { tasks: [TOPW] } });
 
     /* 整段派一人的全链路：派发 → 待接收 → 接收 → 完成 →（已接收不可撤回）。
@@ -2562,7 +2610,7 @@ async function main() {
     check('全链路①：整段派发后子专项挂在 ch1 上，状态待接收',
       chainDisp.ok === true && !!chainChild && chainChild.parent_stage_id === 'ch1'
         && chainPending.intake === 'pending' && chainPending.assignee === '1003',
-      JSON.stringify({ disp: chainDisp, child: chainChild && chainChild.parent_stage_id, ui: chainPending }));
+      JSON.stringify({ disp: chainDisp, child: chainChild && chainChild.parent_stage_id, ui: chainPending }), {tier:'T0',inv:null,feat:'dispatch'});
     const chainAccept = await act('/api/task/accept', { me: '1003', id: chainChild ? chainChild.id : '' });
     const chainDone = await act('/api/sync', { me: '1003', tasks: [{ id: chainChild ? chainChild.id : '', status: 'done' }] });
     const chainAfter = await js(`(async()=>{const j=await (await fetch('/api/state?me=1012')).json();
@@ -2573,12 +2621,12 @@ async function main() {
     check('全链路②：接收后由下属完成，一级行与子专项都显示完成（上级不代勾）',
       chainAccept.ok === true && chainDone.ok === true && chainAfter.childStatus === 'done'
         && chainAfter.progress === 100 && chainAfter.topDone === true,
-      JSON.stringify({ accept: chainAccept, done: chainDone, after: chainAfter }));
+      JSON.stringify({ accept: chainAccept, done: chainDone, after: chainAfter }), {tier:'T0',inv:'MOD-server-data/INV-4',feat:'dispatch'});
     check('全链路③：父任务还有一段没完成，不会被下属的完成顶成「已完成」',
-      chainAfter.taskStatus !== 'done', 'status=' + chainAfter.taskStatus);
+      chainAfter.taskStatus !== 'done', 'status=' + chainAfter.taskStatus, {tier:'T0',inv:'MOD-server-data/INV-4',feat:'dispatch'});
     const chainUndo = await act('/api/task/undispatch', { me: '1012', id: CHAIN, stageId: 'ch1' });
     check('全链路④：已接收的子专项不能撤回（撤回只发生在接收前）',
-      chainUndo.ok === false && /接收/.test(chainUndo.msg || ''), JSON.stringify(chainUndo));
+      chainUndo.ok === false && /接收/.test(chainUndo.msg || ''), JSON.stringify(chainUndo), {tier:'T1',inv:null,feat:'dispatch'});
     await push('1012', { del: { tasks: [CHAIN, chainChild && chainChild.id].filter(Boolean) } });
     await push('1003', { del: { tasks: [CHAIN, chainChild && chainChild.id].filter(Boolean) } });
 
@@ -2607,7 +2655,7 @@ async function main() {
     })()`);
     check('窄屏 1024：详情页「+ 添加阶段」不溢出，日期/谁做/添加按钮都在卡片内',
       !addLay.err && addLay.pageScroll && addLay.allInside && addLay.whoMax === '132px' && !addLay.falseText,
-      JSON.stringify(addLay));
+      JSON.stringify(addLay), {tier:'T1',inv:null,feat:'dispatch'});
     await setViewport(1600, 1000);
     const addStageWho = await js(`(async()=>{
       document.querySelector('#sName').value='新段带人';
@@ -2628,7 +2676,7 @@ async function main() {
         && !addStagesNow.some(s => s.name === '新段带人' && s.pid)
         && !!addStageRow && addStageRow.assignee_no === '1004' && addStageRow.intake_status === 'pending'
         && addStageRow.parent_stage_id === addStageTop.id,
-      JSON.stringify({ form: addStageWho, top: addStageTop.id, child: addStageRow }));
+      JSON.stringify({ form: addStageWho, top: addStageTop.id, child: addStageRow }), {tier:'T1',inv:null,feat:'dispatch'});
 
     await setViewport(1024, 900);
     const subWho = await js(`(async()=>{
@@ -2657,7 +2705,7 @@ async function main() {
       !subWho.err && !!subWho.lay && subWho.lay.pageScroll && subWho.lay.allInside
         && !!subNode.id && !!subRow && subRow.assignee_no === '1003'
         && subRow.intake_status === 'pending' && subRow.parent_stage_id === subNode.id,
-      JSON.stringify({ ui: subWho, node: subNode, child: subRow }));
+      JSON.stringify({ ui: subWho, node: subNode, child: subRow }), {tier:'T1',inv:null,feat:'dispatch'});
     await setViewport(1600, 1000);
     await push('1012', { del: { tasks: [ADDS, addStageRow && addStageRow.id, subRow && subRow.id].filter(Boolean) } });
     await push('1003', { del: { tasks: [subRow && subRow.id].filter(Boolean) } });
@@ -2696,10 +2744,10 @@ async function main() {
       persBefore.text.includes('李明') && persBefore.text.includes('承接')
         && persBefore.text.includes('进行中') && persBefore.text.includes('50%')
         && persBefore.whoRo >= 1 && persBefore.editEntry === 0,
-      JSON.stringify({ whoRo: persBefore.whoRo, edit: persBefore.editEntry, text: persBefore.text.slice(0, 160) }));
+      JSON.stringify({ whoRo: persBefore.whoRo, edit: persBefore.editEntry, text: persBefore.text.slice(0, 160) }), {tier:'T1',inv:null,feat:'dispatch'});
     check('反向：页面上不再出现同名重复阶段行（整段派一人只占一行）',
       persBefore.topRows === 1 && persBefore.subRows === 0 && persBefore.dupNames.length === 0,
-      JSON.stringify({ top: persBefore.topRows, sub: persBefore.subRows, dup: persBefore.dupNames }));
+      JSON.stringify({ top: persBefore.topRows, sub: persBefore.subRows, dup: persBefore.dupNames }), {tier:'T1',inv:'MOD-server-api/INV-7',feat:'dispatch'});
     const persOpen = await js(`(async()=>{
       const b=document.querySelector('[data-act="child-plan"]');
       if(!b) return {err:'没有展开下属计划的入口'};
@@ -2714,15 +2762,16 @@ async function main() {
       !persOpen.err && !persOpen.hidden && persOpen.text.includes('下属阶段一：对齐口径')
         && persOpen.text.includes('已完成') && persOpen.text.includes('下属阶段二：出数')
         && persOpen.text.includes('进行中') && persOpen.edits === 0 && persOpen.selects === 0,
-      JSON.stringify(persOpen));
+      JSON.stringify(persOpen), {tier:'T0',inv:null,feat:'dispatch'});
     check('透视只到一层：第三层专项的名称与阶段都不出现',
       !persBefore.text.includes('三层隐藏专项') && !persBefore.text.includes('三层秘密阶段')
         && !(persOpen.text || '').includes('三层秘密阶段'),
-      JSON.stringify({ leaf: persBefore.text.includes('三层秘密阶段') }));
+      JSON.stringify({ leaf: persBefore.text.includes('三层秘密阶段') }), {tier:'T0',inv:null,feat:'dispatch'});
     await push('1012', { del: { tasks: [PERS, PERS_C, PERS_G] } });
     await push('1002', { del: { tasks: [PERS_C, PERS_G] } });
     await push('1003', { del: { tasks: [PERS_G] } });
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
     /* ---------- 9.9e 导出时间范围 ----------
        口径：无阶段按任务起止、有阶段按每段起止；相交即整段导出（不裁剪）；
        有阶段任务只导相交的段；任务级列只在首行（R2），所以不会重复。 */
@@ -2749,30 +2798,31 @@ async function main() {
     const r1 = dataRows(e1.text);
     check('导出范围：无阶段任务按任务起止判断，跨在区间里能导出',
       e1.status === 200 && r1.some(r => r[0] === EXP_SPAN) && !r1.some(r => r[0] === EXP_STG),
-      JSON.stringify({ span: r1.filter(r => r[0] === EXP_SPAN).length, stg: r1.filter(r => r[0] === EXP_STG).length }));
+      JSON.stringify({ span: r1.filter(r => r[0] === EXP_SPAN).length, stg: r1.filter(r => r[0] === EXP_STG).length }), {tier:'T1',inv:null,feat:'export'});
     const e2 = await csvOf('?from=2026-11-06&to=2026-11-09');
     check('导出范围：整条落在区间外时不出现（有阶段任务按段判断）',
       !dataRows(e2.text).some(r => r[0] === EXP_STG || r[0] === EXP_SPAN),
-      JSON.stringify({ rows: dataRows(e2.text).length }));
+      JSON.stringify({ rows: dataRows(e2.text).length }), {tier:'T1',inv:null,feat:'export'});
     const e3 = await csvOf('?from=2026-11-11&to=2026-11-11');
     /* 列序冻结：17 阶段编号 / 18 阶段名称 / 19 阶段开始 / 20 阶段结束 */
     const r3 = dataRows(e3.text).filter(r => r[18] === 'A段' || r[18] === 'B段');
     check('导出范围：跨界的段整段导出，日期不裁剪（11-10 → 11-12 原样）',
       r3.length === 1 && r3[0][18] === 'B段' && r3[0][19] === '2026-11-10' && r3[0][20] === '2026-11-12',
-      JSON.stringify(r3.map(r => [r[17], r[18], r[19], r[20]])));
+      JSON.stringify(r3.map(r => [r[17], r[18], r[19], r[20]])), {tier:'T1',inv:null,feat:'export'});
     const e4 = await csvOf('?from=2026-11-04&to=2026-11-10');
     const r4 = dataRows(e4.text);
     const seg4 = r4.filter(r => r[18] === 'A段' || r[18] === 'B段');
     check('导出范围：两段都相交时各导一行，任务级列只出现一次（无重复行）',
       seg4.length === 2 && r4.filter(r => r[0] === EXP_STG).length === 1 && r4.filter(r => r[0] === EXP_SPAN).length === 0,
-      JSON.stringify({ segs: seg4.map(r => r[18]), taskIdRows: r4.filter(r => r[0] === EXP_STG).length }));
+      JSON.stringify({ segs: seg4.map(r => r[18]), taskIdRows: r4.filter(r => r[0] === EXP_STG).length }), {tier:'T1',inv:null,feat:'export'});
     const pv = await apiAs('1012', '/api/export/tasks.csv?preview=1&from=2026-11-04&to=2026-11-10');
     check('导出预览：返回同一口径的行数与任务数',
       !!pv.json && pv.json.ok && pv.json.rows === r4.length && pv.json.tasks === new Set(r4.filter(r => r[0]).map(r => r[0])).size,
-      JSON.stringify(pv.json));
+      JSON.stringify(pv.json), {tier:'T1',inv:null,feat:'export'});
     const e5 = await csvOf('?from=2026-11-12&to=2026-11-01');
-    check('导出范围：开始日晚于结束日被拒（400），不返回半截 CSV', e5.status === 400, 'status=' + e5.status);
+    check('导出范围：开始日晚于结束日被拒（400），不返回半截 CSV', e5.status === 400, 'status=' + e5.status, {tier:'T1',inv:null,feat:'export'});
     await push('1012', { del: { tasks: [EXP_SPAN, EXP_STG] } });
+  } /* end T1-only */
 
     /* 导出弹窗：起止日期 + 「全部」复位 + 行数预览 */
     await whoAmI('1012');
@@ -2786,7 +2836,7 @@ async function main() {
     })()`);
     check('导出弹窗：默认「全部」，有起止日期、复位按钮和行数预览',
       expUi.open && expUi.from && expUi.to && expUi.all && expUi.preview.includes('（全部）'),
-      JSON.stringify(expUi));
+      JSON.stringify(expUi), {tier:'T1',inv:null,feat:'export'});
     await js(`(function(){
       const f=document.querySelector('#expFrom'), t=document.querySelector('#expTo');
       f.value='2026-11-01'; t.value='2026-11-12';
@@ -2794,10 +2844,10 @@ async function main() {
     })()`);
     await sleep(800);
     const expPv = await js(`(document.querySelector('#expPreview')||{}).textContent||''`);
-    check('导出弹窗：改日期后预览跟着更新为区间口径', /将导出 \d+ 行 · \d+ 条任务/.test(expPv) && expPv.includes('2026-11-01'), expPv);
+    check('导出弹窗：改日期后预览跟着更新为区间口径', /将导出 \d+ 行 · \d+ 条任务/.test(expPv) && expPv.includes('2026-11-01'), expPv, {tier:'T1',inv:null,feat:'export'});
     await js(`document.querySelector('[data-act="exp-all"]').click()`); await sleep(700);
     const expAll = await js(`(document.querySelector('#expPreview')||{}).textContent||''`);
-    check('导出弹窗：「全部」复位清空日期并回到全量统计', expAll.includes('（全部）'), expAll);
+    check('导出弹窗：「全部」复位清空日期并回到全量统计', expAll.includes('（全部）'), expAll, {tier:'T1',inv:null,feat:'export'});
     await js(`document.querySelector('#modal [data-act="modal-cancel"]').click()`); await sleep(300);
 
     /* ---------- 9.10 界面上的「谁做」：真拨那个下拉，不是调接口 ----------
@@ -2822,7 +2872,7 @@ async function main() {
         hasSel:!!document.querySelector('#view .stage.sub .who-sel')};})()`);
     check('详情页子任务行：一行装得下名称和日期，不再每样占一行',
       uiRow.n === 2 && uiRow.h.every(h => h <= 46) && uiRow.hasSel,
-      JSON.stringify(uiRow));
+      JSON.stringify(uiRow), {tier:'T1',inv:null,feat:'dispatch'});
 
     const uiPick = await js(`(async()=>{
       const sel=document.querySelector('#view .stage.sub .who-sel');
@@ -2839,9 +2889,9 @@ async function main() {
       return {before, dom:now&&now.value, rebuilt:now!==sel,
         dbWho:s&&s.who, dbWhoAt:s&&s.whoAt, tag:(row.querySelector('.subtag')||{}).innerText||''};})()`);
     check('详情页拨「谁做」下拉，选完就落库（不是只有下拉框自己变了）',
-      uiPick && uiPick.dbWho === SUBW && uiPick.dbWhoAt === null, JSON.stringify(uiPick));
+      uiPick && uiPick.dbWho === SUBW && uiPick.dbWhoAt === null, JSON.stringify(uiPick), {tier:'T1',inv:null,feat:'dispatch'});
     check('换完人这一行立刻标「未派发」，不整页重绘（下拉不重建、不闪）',
-      uiPick && (uiPick.tag || '').includes('未派发') && uiPick.rebuilt === false, JSON.stringify(uiPick));
+      uiPick && (uiPick.tag || '').includes('未派发') && uiPick.rebuilt === false, JSON.stringify(uiPick), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 「改」表单里也要能换人：用户第一反应是点「改」，进去发现没人可改就等于没有 */
     await js(`document.querySelector('#view .stage.sub [data-act="stage-edit"]').click();'ok'`);
@@ -2853,7 +2903,7 @@ async function main() {
       return {has:!!sel, opts:sel?sel.querySelectorAll('option').length:0,
         head:(box.querySelector('.sedit-h')||{}).innerText||''};})()`);
     check('「改」表单里也有「谁做」，不用退出去找行内下拉',
-      uiForm.has === true && uiForm.opts > 1, JSON.stringify(uiForm));
+      uiForm.has === true && uiForm.opts > 1, JSON.stringify(uiForm), {tier:'T1',inv:null,feat:'dispatch'});
 
     const uiFormSave = await js(`(async()=>{
       const box=document.querySelector('#view .sedit');
@@ -2865,7 +2915,7 @@ async function main() {
       const s=(t.stages||[]).find(x=>x.id==='u2');
       return {dbWho:s&&s.who, name:s&&s.name};})()`);
     check('在「改」表单里换人并保存，和行内下拉落到同一处',
-      uiFormSave && uiFormSave.dbWho === '1002', JSON.stringify(uiFormSave));
+      uiFormSave && uiFormSave.dbWho === '1002', JSON.stringify(uiFormSave), {tier:'T1',inv:null,feat:'dispatch'});
 
     await push('1012', { del: { tasks: [UIW] } });
   }
@@ -2915,11 +2965,11 @@ async function main() {
         bTick:!!(b&&b.querySelector('[data-act="stage-toggle"]'))};})()`);
     check('上级详情页：派出去那段没有勾选框、没有「谁做」，显示「待接收」；自己那段还能勾',
       supRow.aTick === false && supRow.aWhoSel === false && supRow.aTag.includes('待接收') && supRow.bTick === true,
-      JSON.stringify(supRow));
+      JSON.stringify(supRow), {tier:'T1',inv:null,feat:'dispatch'});
 
     const supTry = await act('/api/stage/toggle', { me: '1012', id: T, stageId: 'c1', done: true });
     check('上级绕过界面直接勾别人那段 → 硬拒，文案与「别人负责」同口径',
-      supTry.ok === false && supTry.msg === '这一段由别人负责，只有他能勾完成', JSON.stringify(supTry));
+      supTry.ok === false && supTry.msg === '这一段由别人负责，只有他能勾完成', JSON.stringify(supTry), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 责任人接收：pending 变成自己名下的独立专项 */
     const acc = await act('/api/task/accept', { me: SUB, id: CH });
@@ -2927,7 +2977,7 @@ async function main() {
     check('责任人接收子专项：成为自己名下的专项，父引用保留',
       acc.ok === true && accRow.type === 'special' && accRow.owner_no === SUB
         && accRow.parent_task_id === T && accRow.parent_stage_id === 'c1',
-      JSON.stringify({ acc, type: accRow && accRow.type, owner: accRow && accRow.owner_no }));
+      JSON.stringify({ acc, type: accRow && accRow.type, owner: accRow && accRow.owner_no }), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 子专项是独立专项，不是只读副本：自己那份计划自己改 */
     await login(SUB);
@@ -2940,7 +2990,7 @@ async function main() {
         statusSel:!!document.querySelector('[data-field="status"]')};})()`);
     check('子专项不再是只读副本：标题可改、能自己删，详情写明来自哪一段',
       childUi.editable === true && childUi.del === true && childUi.src === true && childUi.statusSel === true,
-      JSON.stringify(childUi));
+      JSON.stringify(childUi), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 正向：责任人在自己的专项里把状态改成已完成 */
     await js(`(function(){
@@ -2956,10 +3006,10 @@ async function main() {
         doneNotice:(j.notices||[]).filter(n=>n.taskId==='${T}'&&n.kind==='stage_done').length};})()`);
     check('责任人完成子专项 → 父阶段由子专项派生为完成、父任务转进行中、收到一条完成提醒',
       supAfter.done === true && supAfter.by === SUB && supAfter.childStatus === 'done'
-        && supAfter.status === 'doing' && supAfter.doneNotice === 1, JSON.stringify(supAfter));
+        && supAfter.status === 'doing' && supAfter.doneNotice === 1, JSON.stringify(supAfter), {tier:'T0',inv:'MOD-server-data/INV-4',feat:'dispatch'});
     check('进度按子专项加权：两段里完成一段 = 50%，不是 0/100 二选一',
       supAfter.childProgress === 100 && supAfter.prog === 50,
-      JSON.stringify({ child: supAfter.childProgress, parent: supAfter.prog }));
+      JSON.stringify({ child: supAfter.childProgress, parent: supAfter.prog }), {tier:'T1',inv:null,feat:'dispatch'});
 
     await login('1012');
     await js(`openTaskPage('${T}');'ok'`); await sleep(700);
@@ -2967,7 +3017,7 @@ async function main() {
       const k=[...document.querySelectorAll('#view .td-kpis > div')].map(x=>x.innerText.replace(/\\s+/g,' '));
       return {txt:k.join(' | ')};})()`);
     check('上级详情页的完成计数跟着变（1 / 2，不再停在 0 / 2）',
-      supKpi.txt.includes('1 / 2'), supKpi.txt.slice(0, 160));
+      supKpi.txt.includes('1 / 2'), supKpi.txt.slice(0, 160), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 提醒落在承接台「有变动的任务」：标签是「完成」，不是只有 API 里的 kind */
     await nav('intake'); await sleep(700);
@@ -2978,7 +3028,7 @@ async function main() {
         txt:(c?c.innerText:'').replace(/\\s+/g,' ').slice(0, 200)};})()`);
     check('承接台「有变动的任务」：下属完成后上级看到「完成」标签',
       noticeUi.n >= 1 && noticeUi.tags.includes('完成') && noticeUi.txt.includes('子任务A'),
-      JSON.stringify(noticeUi).slice(0, 220));
+      JSON.stringify(noticeUi).slice(0, 220), {tier:'T1',inv:null,feat:'dispatch'});
 
     /* 反向：旧快照整段提交（标题和日期改了，stages 还是完成前的） */
     const stale = JSON.parse(JSON.stringify(plan));
@@ -2993,16 +3043,16 @@ async function main() {
         childStatus:child&&child.status};})()`);
     check('上级用旧快照改标题：标题落库，但子专项的完成没被冲掉',
       afterStale.title === 'E2E子任务上行（改标题）' && afterStale.done === true,
-      JSON.stringify(afterStale));
+      JSON.stringify(afterStale), {tier:'T0',inv:'MOD-server-data/INV-2',feat:'dispatch'});
     check('上级改计划字段（结束日）：计划真的落了库，完成态仍归子专项',
-      afterStale.end === d(7) && afterStale.done === true, JSON.stringify(afterStale));
+      afterStale.end === d(7) && afterStale.done === true, JSON.stringify(afterStale), {tier:'T1',inv:null,feat:'dispatch'});
     check('旧快照里有未完成的段，任务也不会被写成「已完成」',
-      afterStale.status === 'doing', 'status=' + afterStale.status);
+      afterStale.status === 'doing', 'status=' + afterStale.status, {tier:'T1',inv:null,feat:'dispatch'});
     check('不反向下写子专项：上级提交的完成态影响不到它',
-      afterStale.childStatus === 'done', '子专项=' + afterStale.childStatus);
+      afterStale.childStatus === 'done', '子专项=' + afterStale.childStatus, {tier:'T0',inv:'MOD-server-data/INV-2',feat:'dispatch'});
 
     const otherTry = await act('/api/stage/toggle', { me: OTHER, id: T, stageId: 'c1', done: false });
-    check('非责任人（第三个人）勾这段 → 被拒', otherTry.ok === false, JSON.stringify(otherTry));
+    check('非责任人（第三个人）勾这段 → 被拒', otherTry.ok === false, JSON.stringify(otherTry), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 段被移除：子专项脱钩保留，不再出现「副本被收走」这种连带删除 */
     await push('1012', { tasks: [{ id: T, ownerNo: '1012', assigneeNo: '1012', start: d(0), end: d(7),
@@ -3013,7 +3063,7 @@ async function main() {
     const afterRemove = dbGet('SELECT * FROM task WHERE id=?', CH);
     check('父任务移除这一段：子专项脱钩保留，不清掉别人的活',
       !!afterRemove && !afterRemove.parent_task_id && !afterRemove.parent_stage_id && afterRemove.owner_no === SUB,
-      JSON.stringify(afterRemove && [afterRemove.id, afterRemove.parent_task_id, afterRemove.owner_no]));
+      JSON.stringify(afterRemove && [afterRemove.id, afterRemove.parent_task_id, afterRemove.owner_no]), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 父任务被删：子专项保留成独立专项，并收到一条说明（决策②） */
     await pushJ('1012', { tasks: [{ id: T2, type: 'special', title: 'E2E父任务将被删',
@@ -3029,7 +3079,7 @@ async function main() {
     const detachNotice = ((await stateAs(SUB)).notices || []).filter(n => n.taskId === CH2 && n.kind === 'detached');
     check('删父任务：子专项脱钩保留、不级联删，负责人收到「已成为独立专项」的说明',
       !!orphan && !orphan.parent_task_id && !orphan.parent_stage_id && detachNotice.length === 1,
-      JSON.stringify({ exists: !!orphan, parent: orphan && orphan.parent_task_id, notices: detachNotice.length }));
+      JSON.stringify({ exists: !!orphan, parent: orphan && orphan.parent_task_id, notices: detachNotice.length }), {tier:'T0',inv:null,feat:'dispatch'});
 
     /* 清理：子专项归 1003，父任务归 1012，各自删各自的；顺便把本轮提醒标已读 */
     await push(SUB, { del: { tasks: [CH, CH2] } });
@@ -3070,7 +3120,7 @@ async function main() {
     const ok2 = await act('/api/task/dispatch', { me: '1003', id: L2 });
     await act('/api/task/accept', { me: '1004', id: L3 });
     check('第二级还能往下派一层：孙专项建出来了', ok2.ok === true && !!dbGet('SELECT id FROM task WHERE id=?', L3),
-      JSON.stringify(ok2));
+      JSON.stringify(ok2), {tier:'T1',inv:null,feat:'dispatch'});
 
     await pushJ('1004', { tasks: [{ id: L3, type: 'special', title: 'E2E三层：三级',
       ownerNo: '1004', assigneeNo: '1004', start: d(0), end: d(3), dueDate: d(3), status: 'todo',
@@ -3082,16 +3132,16 @@ async function main() {
     check('第三级再派 → 服务端硬拦，且不留下半条子任务',
       deep.ok === false && /三层/.test(deep.msg || '')
         && !dbGet('SELECT id FROM task WHERE parent_task_id=?', L3),
-      JSON.stringify(deep));
+      JSON.stringify(deep), {tier:'T0',inv:null,feat:'dispatch'});
     const deepTop = await act('/api/task/dispatch', { me: '1004', id: L3, topStageId: 'm0', who: '1005' });
     check('第三级借一级行入口也派不出去：深度在服务端先拒',
       deepTop.ok === false && /三层/.test(deepTop.msg || '')
         && !dbGet('SELECT id FROM task WHERE parent_task_id=? AND parent_stage_id=?', L3, 'm0'),
-      JSON.stringify(deepTop));
+      JSON.stringify(deepTop), {tier:'T0',inv:null,feat:'dispatch'});
 
     const st4 = await stateAs('1004');
     const d3 = (st4.tasks || []).find(t => t.id === L3);
-    check('深度由服务端算：一级 1 / 二级 2 / 三级 3', d3 && d3.depth === 3, 'L3.depth=' + (d3 && d3.depth));
+    check('深度由服务端算：一级 1 / 二级 2 / 三级 3', d3 && d3.depth === 3, 'L3.depth=' + (d3 && d3.depth), {tier:'T1',inv:null,feat:'dispatch'});
 
     await login('1004');
     await js(`openTaskPage('${L3}');'ok'`); await sleep(800);
@@ -3103,7 +3153,7 @@ async function main() {
         rowHint:(row?row.innerText:'').includes('第三级不能再派')};})()`);
     check('第三级界面：派发按钮禁用并写明原因，不再给「谁做」下拉',
       deepUi.hasBtn === true && deepUi.disabled === true && deepUi.hint === true
-        && deepUi.whoSel === false && deepUi.rowHint === true, JSON.stringify(deepUi));
+        && deepUi.whoSel === false && deepUi.rowHint === true, JSON.stringify(deepUi), {tier:'T1',inv:null,feat:'dispatch'});
 
     await push('1004', { del: { tasks: [L3] } });
     await push('1003', { del: { tasks: [L2] } });
@@ -3129,7 +3179,7 @@ async function main() {
   })();
   check('登录成功后立即置 activated，同一个人马上就能被派活',
     loginAct.ok === true && loginAct.before === false && loginAct.after === true
-      && loginAct.rows > 0 && loginAct.errs === 0, JSON.stringify(loginAct));
+      && loginAct.rows > 0 && loginAct.errs === 0, JSON.stringify(loginAct), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 跑完把 1102 还原成「没登录过」。不复位的话，真实库里会留一条测试造的登录记录——
      下次打开发布下拉，看到的是「测试说他登录过」，不是业务事实。 */
@@ -3143,6 +3193,7 @@ async function main() {
   await asUser('1012');
   await nav('special'); await sleep(500);
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
   /* ---------- 9.5 三级节点：阶段下可再拆一级子任务 ---------- */
   await js(`document.querySelector('[data-act="new"][data-type="special"]').click();'ok'`);
   await sleep(400);
@@ -3174,14 +3225,14 @@ async function main() {
       phs:[...document.querySelectorAll('#stageRows .sname')].map(x=>x.placeholder),
       whoSel: !!w};})()`);
   check('阶段行可以加子任务，子行不再有「+子」（三级封顶）',
-    subForm.n === 2 && subForm.subHasAdd === false, JSON.stringify(subForm));
+    subForm.n === 2 && subForm.subHasAdd === false, JSON.stringify(subForm), {tier:'T1',inv:null,feat:'special'});
   /* 界面语义：两个名字框长得一模一样，只有编号能分清谁是谁。
      这条是给人看的验收——「这是什么」都不清楚，功能对不对已经排第二位了。 */
   check('阶段行自带编号（1 / 1.1），子任务行有「谁做」下拉，不靠 placeholder 猜身份',
     JSON.stringify(subForm.snos) === JSON.stringify(['1', '1.1'])
       && subForm.whoSel === true
       && subForm.phs[0] !== subForm.phs[1],
-    JSON.stringify(subForm.snos) + ' / ' + subForm.whoSel);
+    JSON.stringify(subForm.snos) + ' / ' + subForm.whoSel, {tier:'T1',inv:null,feat:'special'});
   await shot('18-stage-modal');
 
   await js(`document.querySelector('#modal [data-act="modal-ok"]').click();'ok'`);
@@ -3193,11 +3244,11 @@ async function main() {
     return {id:t.id,tops:p.length,subs:k.length,pidOk:p.length&&k.length?k[0].pid===p[0].id:false,
       who:k.length?k[0].who:null, whoAt:k.length?k[0].whoAt:null};})()`);
   check('专项能拆到「阶段 → 子任务」，父子挂对并落库',
-    !!tree && tree.tops === 1 && tree.subs === 1 && tree.pidOk === true, JSON.stringify(tree));
+    !!tree && tree.tops === 1 && tree.subs === 1 && tree.pidOk === true, JSON.stringify(tree), {tier:'T1',inv:null,feat:'special'});
   /* 自己建的专项里也能给子任务配人：分一段出去不是「派活」，不转移整条任务，
      所以不需要先发布。但人记下了先不通知，等「派发」那一下。 */
   check('自己建的专项里，子任务能直接选责任人：落 who，先不写 whoAt（等派发）',
-    !!tree && tree.who === '1002' && !tree.whoAt, JSON.stringify({ who: tree && tree.who, whoAt: tree && tree.whoAt }));
+    !!tree && tree.who === '1002' && !tree.whoAt, JSON.stringify({ who: tree && tree.who, whoAt: tree && tree.whoAt }), {tier:'T1',inv:null,feat:'special'});
 
   if (tree) {
     await js(`openTaskPage('${tree.id}');'ok'`); await sleep(500);
@@ -3208,7 +3259,7 @@ async function main() {
         parentTick:!!document.querySelector('#view .stage:not(.sub) .n[data-act="stage-toggle"]')};})()`);
     check('详情页按层级渲染：一级带序号、子任务缩进，父阶段不单独给勾选框',
       treeUi.tops === 1 && treeUi.subs === 1 && treeUi.subHasAdd === false && treeUi.parentTick === false,
-      JSON.stringify(treeUi));
+      JSON.stringify(treeUi), {tier:'T1',inv:null,feat:'special'});
     await shot('17-stage-tree');
 
     /* 用户就是在这一步卡住的：进到详情页想给子任务配人，只有名字和日期，没有「谁做」。
@@ -3224,10 +3275,10 @@ async function main() {
     check('详情页里也能给子任务选责任人（不只新建弹窗能配）',
       !!subAddForm && subAddForm.who === true && subAddForm.whoOpts >= 2
         && subAddForm.whoLabel === true && subAddForm.hasDate === 2,
-      JSON.stringify(subAddForm));
+      JSON.stringify(subAddForm), {tier:'T1',inv:null,feat:'special'});
     check('新增子任务的框写清了「加在哪一段下面」，不是凭空冒出一个输入框',
       !!subAddForm && /第 \d+ 段/.test(subAddForm.head) && subAddForm.head.includes('下面加'),
-      subAddForm && subAddForm.head);
+      subAddForm && subAddForm.head, {tier:'T1',inv:null,feat:'special'});
     await shot('17b-subadd-form');
     /* 默认日期不再抄父阶段整段。这一段的窗口已经被「子任务A」占满了，
        新加的那条必须落在后面，并且框里要写清楚阶段会被撑到哪天。 */
@@ -3239,9 +3290,9 @@ async function main() {
         pStart:p.start, pEnd:p.end, kEnd:k.end||k.start, tip:f.innerText};})()`);
     check('加子任务的默认日期不再抄父阶段整段（以前抄整段 = 保证第二条必和第一条重叠）',
       !!subDefault && !(subDefault.sst === subDefault.pStart && subDefault.sen === subDefault.pEnd),
-      JSON.stringify(subDefault));
+      JSON.stringify(subDefault), {tier:'T1',inv:null,feat:'special'});
     check('窗口占满时说明装不下、要先把这一段延长，不当场硬塞进去',
-      !!subDefault && /窗口外|装不下|延长/.test(subDefault.tip), subDefault && subDefault.tip);
+      !!subDefault && /窗口外|装不下|延长/.test(subDefault.tip), subDefault && subDefault.tip, {tier:'T1',inv:null,feat:'special'});
 
     /* 同阶段重名：两条同名子任务在进度里算成两件独立的事，分母直接虚高 */
     const subDup = await js(`(function(){const f=document.querySelector('#view .subadd');
@@ -3250,7 +3301,7 @@ async function main() {
       return {msg:(document.querySelector('#toast')||{}).textContent||''};})()`);
     await sleep(300);
     check('同一阶段下重名子任务被拦下，并问清是改还是另起一条',
-      subDup.msg.includes('已经有') && subDup.msg.includes('子任务A'), JSON.stringify(subDup));
+      subDup.msg.includes('已经有') && subDup.msg.includes('子任务A'), JSON.stringify(subDup), {tier:'T1',inv:null,feat:'special'});
 
     await js(`(function(){const b=document.querySelector('#view .subadd [data-act="subadd-cancel"]'); if(b) b.click(); return 'ok'})()`);
     await sleep(200);
@@ -3265,7 +3316,7 @@ async function main() {
         noExtend:!box.querySelector('[data-act="stage-extend"]'), tip:box.innerText};})()`);
     check('有子任务的阶段，起止日期照样能改（阶段时间由人设定，不由子任务反推）',
       !!parEdit && parEdit.stDisabled === false && parEdit.enDisabled === false && parEdit.noExtend === true,
-      JSON.stringify(parEdit));
+      JSON.stringify(parEdit), {tier:'T1',inv:null,feat:'special'});
     await shot('17c-stage-edit-window');
     await js(`(function(){const b=document.querySelector('#view .sedit [data-act="sedit-cancel"]'); if(b) b.click(); return 'ok'})()`);
     await sleep(200);
@@ -3275,7 +3326,7 @@ async function main() {
     const cal = await js(`(function(){const names=[...document.querySelectorAll('.chip.cal .lbl')].map(x=>x.textContent);
       return {sub:names.filter(t=>t.includes('子任务A')).length, parent:names.filter(t=>t.includes('阶段一')).length};})()`);
     check('日历上出的是子任务名，父阶段不再单独出一条',
-      cal.sub >= 1 && cal.parent === 0, JSON.stringify(cal));
+      cal.sub >= 1 && cal.parent === 0, JSON.stringify(cal), {tier:'T1',inv:null,feat:'special'});
 
     /* 目标日不能写死：过了那一年这天，「拖到过去」会被拖拽守卫拦下，测试跟着过期。
        取「今天 + 3 天」并跳过周末（专项阶段不排周末，拖过去也看不见）。 */
@@ -3288,7 +3339,7 @@ async function main() {
       const p=t.stages.find(s=>!s.pid), k=t.stages.find(s=>s.pid);
       return {ps:p.start,ks:k.start,st:t.status};})()`);
     check('拖有子任务的阶段，子任务跟着平移同样的天数',
-      moved.ps === TARGET && moved.ks === TARGET, JSON.stringify({ ...moved, TARGET }));
+      moved.ps === TARGET && moved.ks === TARGET, JSON.stringify({ ...moved, TARGET }), {tier:'T1',inv:null,feat:'special'});
 
     /* 勾选放在拖动之后：勾完唯一子任务任务就完成了，已完成的任务拖不动。
        派发之后这一段就归 1002：父方勾不动（硬拒），必须他先接收、
@@ -3305,13 +3356,13 @@ async function main() {
       dueDate: treeChildRow.due_date, status: 'done', stages: [] }] });
     check('子任务派出去后由接收人完成，父阶段跟着派生（父方自己勾不动）',
       accTree.ok === true && treeChildRow.intake_status === 'accepted',
-      JSON.stringify({ acc: accTree, intake: treeChildRow.intake_status }));
+      JSON.stringify({ acc: accTree, intake: treeChildRow.intake_status }), {tier:'T1',inv:null,feat:'special'});
     await goto(BASE); await sleep(1200); /* 接口勾的，页面得重新拉一次状态 */
     await js(`openTaskPage('${tree.id}');'ok'`); await sleep(700);
     const prog = await js(`(function(){const b=document.querySelectorAll('#view .td-kpis b');
       return {prog:b[0]?b[0].innerText:'',cnt:b[1]?b[1].innerText:''}})()`);
     check('勾完唯一的子任务 → 进度 100%，父阶段不重复计数',
-      prog.prog === '100%' && prog.cnt === '1 / 1', JSON.stringify(prog));
+      prog.prog === '100%' && prog.cnt === '1 / 1', JSON.stringify(prog), {tier:'T1',inv:null,feat:'special'});
 
     await push('1002', { del: { tasks: [treeChild] } });
     await push('1012', { del: { tasks: [tree.id] } });
@@ -3325,7 +3376,7 @@ async function main() {
     document.querySelector('#modal [data-act="modal-cancel"]').click();
     return {has:has};})()`);
   await sleep(200);
-  check('临时任务新建时没有阶段/子任务入口', tempForm.has === false, JSON.stringify(tempForm));
+  check('临时任务新建时没有阶段/子任务入口', tempForm.has === false, JSON.stringify(tempForm), {tier:'T1',inv:null,feat:'special'});
 
   /* 子任务越界：阶段窗口是人设的，拖子任务不会让窗口变长，越界就得拦下并指出怎么改 */
   const GRD = 't_e2e_drag_root';
@@ -3351,7 +3402,7 @@ async function main() {
     const r=dragCheck(t,'${D('2026-11-13')}',i);
     return {ok:r.ok, why:r.why||''};})()`);
   check('子任务拖出阶段窗口被拦下，并说清先延长这一段',
-    !!verdict && verdict.ok === false && verdict.why.includes('延长'), JSON.stringify(verdict));
+    !!verdict && verdict.ok === false && verdict.why.includes('延长'), JSON.stringify(verdict), {tier:'T1',inv:null,feat:'special'});
 
   /* 阶段窗口就是设定的值，两个方向都要对：
      ① 延长窗口 → 阶段自己的日期变，子任务一个不动（以前会被子任务并集打回去）
@@ -3383,15 +3434,17 @@ async function main() {
   check('延长阶段窗口就生效：阶段自己变成新日期，里面的子任务一个不动',
     !!winAfter && winAfter.pEnd === D('2026-11-13') && winAfter.k2s === D('2026-11-03')
       && winAfter.k3e === D('2026-11-10'),
-    JSON.stringify({ click: wide, after: winAfter }));
+    JSON.stringify({ click: wide, after: winAfter }), {tier:'T1',inv:null,feat:'special'});
 
   const narrow = await editWin('g1', D('2026-11-08'));
   await sleep(700);
   check('阶段缩到装不下子任务时被拦，并指出是哪个子任务出界、该改哪边',
-    narrow.msg.includes('子二') && narrow.msg.includes('延长'), JSON.stringify(narrow));
+    narrow.msg.includes('子二') && narrow.msg.includes('延长'), JSON.stringify(narrow), {tier:'T1',inv:null,feat:'special'});
 
   await push('1012', { del: { tasks: [GRD] } });
+  } /* end T1-only */
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
   /* ---------- 10 点遮罩/按 Esc 不能烧掉没保存的内容 ---------- */
   const modalGuard = await js(`(function(){
     const w=document.querySelector('#modalWrap'), m=document.querySelector('#modal');
@@ -3412,11 +3465,11 @@ async function main() {
   })()`);
   await sleep(500);
   await shot('16-modal-guard');
-  check('空表单点遮罩照旧关闭（不添麻烦）', modalGuard.closedEmpty === true, JSON.stringify(guard));
+  check('空表单点遮罩照旧关闭（不添麻烦）', modalGuard.closedEmpty === true, JSON.stringify(guard), {tier:'T1',inv:null,feat:'shell'});
   check('填过内容点遮罩不关：内容还在，并说明原因',
     modalGuard.stillOpen === true && modalGuard.kept === '不该丢的任务名' && modalGuard.note.includes('还没保存') && modalGuard.shook === true,
-    JSON.stringify({ open: modalGuard.stillOpen, kept: modalGuard.kept, note: modalGuard.note, shake: modalGuard.shook }));
-  check('填过内容按 Esc 也不关', modalGuard.afterEsc === true, JSON.stringify({ afterEsc: modalGuard.afterEsc }));
+    JSON.stringify({ open: modalGuard.stillOpen, kept: modalGuard.kept, note: modalGuard.note, shake: modalGuard.shook }), {tier:'T1',inv:null,feat:'shell'});
+  check('填过内容按 Esc 也不关', modalGuard.afterEsc === true, JSON.stringify({ afterEsc: modalGuard.afterEsc }), {tier:'T1',inv:null,feat:'shell'});
 
   const saved = await js(`(function(){
     document.querySelector('[data-act=modal-ok]').click(); return 'ok';
@@ -3425,10 +3478,10 @@ async function main() {
   const savedDb = await js(`(async()=>{const s=await (await fetch('/api/state?me=1012')).json();
     const t=s.tasks.find(x=>x.title==='不该丢的任务名');
     return t?{title:t.title,start:t.start}:null})()`);
-  check('被拦下之后再点保存能正常落库', saved === 'ok' && !!savedDb, JSON.stringify(savedDb));
+  check('被拦下之后再点保存能正常落库', saved === 'ok' && !!savedDb, JSON.stringify(savedDb), {tier:'T1',inv:null,feat:'shell'});
+  } /* end T1-only */
 
-  /* ---------- 9.5 花名册两条通道：表里填 / 本人自选，落同一个字段 ---------- */
-  const ROOT = fileURLToPath(new URL('..', import.meta.url));
+  /* 两个 helper 在块外定义：admin 段（花名册块之外）也要用，包进 if(!CORE) 会 ReferenceError */
   const runImport = (...a) => {
     try {
       return execFileSync(process.execPath, ['--no-warnings', 'import-emp.js', ...a], { cwd: ROOT, encoding: 'utf8' });
@@ -3441,6 +3494,9 @@ async function main() {
     fs.writeFileSync(`${ROOT}${rel}`, '\uFEFF' + body, 'utf8');
     return rel;
   };
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
+  /* ---------- 9.5 花名册两条通道：表里填 / 本人自选，落同一个字段 ---------- */
+  /* ROOT 别名已提升到模块顶层：core 跳过花名册节后，后面的块仍要用它 */
   // 重置成「没有上级」
   runImport(writeCsv('t-reset.csv', '工号,姓名,岗位,部门,上级工号\n1019,钱多,测试员,产品部,-\n'));
 
@@ -3448,7 +3504,7 @@ async function main() {
   const askMgr = await waitFor(
     `document.querySelector('#auth.show') && /选择你的直属上级/.test(document.querySelector('#authBody').innerText)`, 8000);
   check('没有上级的人登录后自动要求选上级', askMgr,
-    (await js(`(document.querySelector('#authBody')||{}).innerText||''`)).replace(/\s+/g, ' ').slice(0, 80));
+    (await js(`(document.querySelector('#authBody')||{}).innerText||''`)).replace(/\s+/g, ' ').slice(0, 80), {tier:'T1',inv:null,feat:'dispatch'});
 
   await js(`(function(){const i=document.querySelector('#a_kw');i.value='1012';
     i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
@@ -3460,26 +3516,26 @@ async function main() {
   const mgrNow = async () => js(`(async()=>{const s=await (await fetch('/api/state?me=1019')).json();
     return s.me && s.me.mgr ? s.me.mgr.no : null})()`);
   const afterPick = await mgrNow();
-  check('本人选的上级落进花名册（mgr_no）', picked === 'ok' && afterPick === '1012', `${picked} / mgr=${afterPick}`);
+  check('本人选的上级落进花名册（mgr_no）', picked === 'ok' && afterPick === '1012', `${picked} / mgr=${afterPick}`, {tier:'T1',inv:null,feat:'dispatch'});
 
   // 上级列留空再导一次：不能把自选的结果冲掉
   const outBlank = runImport(writeCsv('t-blank.csv', '工号,姓名,岗位,部门,上级工号\n1019,钱多,测试员,产品部,\n'));
   const afterBlank = await mgrNow();
   check('重新导入（上级留空）不会冲掉本人自选的上级',
     afterBlank === '1012' && outBlank.includes('保留了他们自己选的上级'),
-    `mgr=${afterBlank} / ${outBlank.trim().split('\n')[1] || ''}`);
+    `mgr=${afterBlank} / ${outBlank.trim().split('\n')[1] || ''}`, {tier:'T1',inv:null,feat:'dispatch'});
 
   // 表里明确写了上级：以表为准
   const outSet = runImport(writeCsv('t-set.csv', '工号,姓名,岗位,部门,上级工号\n1019,钱多,测试员,产品部,1001\n'));
   const afterSet = await mgrNow();
-  check('表里明确填了上级则以表为准', afterSet === '1001' && outSet.includes('本次按表写入'), `mgr=${afterSet}`);
+  check('表里明确填了上级则以表为准', afterSet === '1001' && outSet.includes('本次按表写入'), `mgr=${afterSet}`, {tier:'T1',inv:null,feat:'dispatch'});
 
   // 上级工号写错：整批不写
   const outBad = runImport(writeCsv('t-bad.csv', '工号,姓名,岗位,部门,上级工号\n1020,孙丽,专员,产品部,9999\n'));
   const login1020 = (await loginSid('1020', '1020')).ok;
   check('上级工号不存在时整批不写（1020 没进库）',
     outBad.includes('不在花名册里') && login1020 === false,
-    outBad.trim().split('\n')[2] || '');
+    outBad.trim().split('\n')[2] || '', {tier:'T1',inv:null,feat:'dispatch'});
 
   // 测试账号用完直接删掉，别留在花名册里
   execFileSync(process.execPath, ['--no-warnings', '-e',
@@ -3487,6 +3543,7 @@ async function main() {
      db.prepare('DELETE FROM emp WHERE no=?').run('1019');
      db.prepare('UPDATE meta SET v=CAST(CAST(v AS INTEGER)+1 AS TEXT) WHERE k=?').run('rev');`],
     { cwd: ROOT });
+  } /* end T1-only */
 
   /* ---------- 9.6 任务卡片上要写清「这条活是谁发布的」 ---------- */
   /* 发布人 ≠ 承接人：接收之后 owner 变成了承接人，卡片上如果只剩「承接」，
@@ -3502,11 +3559,11 @@ async function main() {
   check('非承接人接收 → ok:false，intake_status / owner_no 都不变',
     (badAcc.json || {}).ok === false && badRow.owner_no === '1012'
       && badRow.intake_status === 'pending' && badRow.assignee_no === '1002' && badRow.type === 'assign',
-    JSON.stringify({ resp: badAcc.json, db: badRow }));
+    JSON.stringify({ resp: badAcc.json, db: badRow }), {tier:'T0',inv:null,feat:'dispatch'});
 
   const pubAcc = await act('/api/task/accept', { me: '1002', id: PUBCHK });
   check('（前置）1012 发布、1002 接收之后，这条活的发布人仍是 1012',
-    pubAcc.ok === true, JSON.stringify(pubAcc));
+    pubAcc.ok === true, JSON.stringify(pubAcc), {tier:'T1',inv:null,feat:'dispatch'});
 
   await asUser('1002');
   if (await js(`!!document.querySelector('[data-act=skip-mgr]')`)) {
@@ -3520,7 +3577,7 @@ async function main() {
     return {found:true, has:!!el, text:el?el.innerText.replace(/\\s+/g,' ').trim():'',
       tip:el?el.getAttribute('title'):''}})()`);
   check('今日待办的任务行写明发布人（不是「我」，是我上面派下来的那个人）',
-    pubRow.found && pubRow.has && /王磊 发布/.test(pubRow.text) && !!pubRow.tip, JSON.stringify(pubRow));
+    pubRow.found && pubRow.has && /王磊 发布/.test(pubRow.text) && !!pubRow.tip, JSON.stringify(pubRow), {tier:'T1',inv:null,feat:'dispatch'});
 
   await nav('special');
   const pubCard = await js(`(function(){
@@ -3531,7 +3588,7 @@ async function main() {
     return {card:!!mine, selfCard:!!self, pub:t?t.innerText.replace(/\\s+/g,' ').trim():'', selfPub:!!s}})()`);
   check('专项工作卡片标出发布人；自己起的活不标（不刷「我发布」）',
     pubCard.card && pubCard.pub === '王磊 发布' && pubCard.selfCard && pubCard.selfPub === false,
-    JSON.stringify(pubCard));
+    JSON.stringify(pubCard), {tier:'T1',inv:null,feat:'dispatch'});
 
   /* 模板里把布尔值直接插值会渲染成字面量 false（`${r.sub && ...}` 命中一级阶段时）。
      断言不看某一个夹具，而是整页所有阶段行：既有行必须存在，且任何一行都不许出现独立 false。 */
@@ -3540,7 +3597,7 @@ async function main() {
     const bad=rows.filter(r=>/(^|\\s)false(\\s|$)/.test(r.innerText));
     return {total:rows.length, bad:bad.length, sample:bad.slice(0,2).map(r=>r.innerText.replace(/\\s+/g,' ').slice(0,80))};})()`);
   check('专项卡片阶段行不把布尔值渲染成 false',
-    falseRows.total > 0 && falseRows.bad === 0, JSON.stringify(falseRows));
+    falseRows.total > 0 && falseRows.bad === 0, JSON.stringify(falseRows), {tier:'T1',inv:null,feat:'dispatch'});
 
   await push('1002', { del: { tasks: [PUBCHK] } });
   await push('1012', { del: { tasks: [PUBCHK] } });
@@ -3551,42 +3608,42 @@ async function main() {
      ② 故意的 401/403 会污染「无失败请求」那条断言。 */
 
   const anon = await fetch(BASE + '/api/state');
-  check('不带会话调 /api/state → 401', anon.status === 401, String(anon.status));
+  check('不带会话调 /api/state → 401', anon.status === 401, String(anon.status), {tier:'T0',inv:null,feat:'auth'});
   check('401 文案不区分「工号不存在」还是「没登录」',
-    /登录已过期/.test((await anon.json()).msg || ''));
+    /登录已过期/.test((await anon.json()).msg || ''), {tier:'T0',inv:null,feat:'auth'});
 
   const conflicted = await apiAs('1012', '/api/state?me=1002');
-  check('会话是 1012 却带 me=1002 → 403（不静默当成 1002）', conflicted.status === 403, String(conflicted.status));
+  check('会话是 1012 却带 me=1002 → 403（不静默当成 1002）', conflicted.status === 403, String(conflicted.status), {tier:'T0',inv:null,feat:'auth'});
 
   const wrongPwd = await loginSid('1012', 'definitely-not-the-password');
   const ghost = await loginSid('999999', 'whatever');
   check('密码错与工号不存在返回同一句文案',
     wrongPwd.ok === false && ghost.ok === false && wrongPwd.msg === ghost.msg && wrongPwd.msg === '工号或密码不正确',
-    `密码错=${wrongPwd.msg} / 没这人=${ghost.msg}`);
+    `密码错=${wrongPwd.msg} / 没这人=${ghost.msg}`, {tier:'T0',inv:null,feat:'auth'});
 
   /* --- 导出：鉴权反例（不能只靠 /api/state 的 401/403 倒推导出也挡住了） --- */
   const expAnon = await fetch(BASE + '/api/export/tasks.csv');
-  check('导出：无 cookie → 401（不是回一份空 CSV）', expAnon.status === 401, String(expAnon.status));
+  check('导出：无 cookie → 401（不是回一份空 CSV）', expAnon.status === 401, String(expAnon.status), {tier:'T0',inv:null,feat:'auth'});
   const expOther = await fetch(BASE + '/api/export/tasks.csv?me=1002',
     { headers: { Cookie: 'sid=' + (await sidOf('1012')) } });
-  check('导出：?me=别人 → 403（身份只认 cookie）', expOther.status === 403, String(expOther.status));
+  check('导出：?me=别人 → 403（身份只认 cookie）', expOther.status === 403, String(expOther.status), {tier:'T0',inv:null,feat:'auth'});
 
   /* --- 导出：结构 --- */
   const exp = await fetch(BASE + '/api/export/tasks.csv', { headers: { Cookie: 'sid=' + (await sidOf('1012')) } });
   const raw = Buffer.from(await exp.arrayBuffer());
   check('导出是 CSV 且以 UTF-8 BOM 开头',
     exp.status === 200 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf,
-    `${exp.status} / ${raw[0]},${raw[1]},${raw[2]}`);
+    `${exp.status} / ${raw[0]},${raw[1]},${raw[2]}`, {tier:'T1',inv:null,feat:'export'});
   const csvText = raw.slice(3).toString('utf8').replace(/^\uFEFF/, '');
   const csvLines = csvText.split('\r\n').filter(l => l.length);
   check('前 3 行是 # 注释：格式版本 / 导出人 / 导出时间',
     csvLines[0] === '# cadence-tasks v1' && /^# 导出人：1012/.test(csvLines[1]) && /^# 导出时间：\d{4}-/.test(csvLines[2]),
-    csvLines.slice(0, 3).join(' | '));
+    csvLines.slice(0, 3).join(' | '), {tier:'T1',inv:null,feat:'export'});
   const header = csvSplit(csvLines[3]);
   check('第 4 行是 27 列中文表头（列名与顺序冻结，父子关系两列在末尾）',
     header.length === 27 && header[0] === '任务编号' && header[15] === '分类一ID'
       && header[24] === '父阶段编号' && header[25] === '父任务编号' && header[26] === '父任务阶段编号',
-    header.length + ' 列');
+    header.length + ' 列', {tier:'T1',inv:null,feat:'export'});
 
   /* --- 导出：范围与「一行一阶段」 --- */
   const prep = await apiAs('1012', '/api/sync', { me: '1012', tasks: [
@@ -3608,7 +3665,7 @@ async function main() {
       start: '2026-11-12', end: '2026-11-12', dueDate: '2026-11-12', cat1: '1012_c2' }
   ] });
   check('导出用例任务写入成功', (prep.json || {}).ok === true && ((prep.json || {}).errors || []).length === 0,
-    JSON.stringify((prep.json || {}).errors || []).slice(0, 200));
+    JSON.stringify((prep.json || {}).errors || []).slice(0, 200), {tier:'T1',inv:null,feat:'export'});
 
   const exp2 = await fetch(BASE + '/api/export/tasks.csv', { headers: { Cookie: 'sid=' + (await sidOf('1012')) } });
   const lines2 = Buffer.from(await exp2.arrayBuffer()).toString('utf8').split('\r\n').filter(l => l.length);
@@ -3621,23 +3678,23 @@ async function main() {
   const fileIds = new Set(rows2.map(r => r[0]).filter(Boolean));
   check('导出的任务集合 == 我直接负责/已承接的常规+专项+临时',
     fileIds.size === mineIds.size && [...fileIds].every(id => mineIds.has(id)),
-    `文件 ${fileIds.size} / 库里 ${mineIds.size}`);
+    `文件 ${fileIds.size} / 库里 ${mineIds.size}`, {tier:'T1',inv:null,feat:'export'});
   /* 临时任务也要导，但「我发布、别人还没接」的 assign 仍不能出现 */
   const assignIds = new Set(dbAll(`SELECT id FROM task WHERE type='assign' AND owner_no='1012'`).map(r => r.id));
   check('导出不包含发布给别人的待接收任务',
     assignIds.size > 0 && ![...fileIds].some(id => assignIds.has(id)),
-    `assign ${assignIds.size} 条 / 文件里 ${[...fileIds].filter(id => assignIds.has(id)).length} 条`);
+    `assign ${assignIds.size} 条 / 文件里 ${[...fileIds].filter(id => assignIds.has(id)).length} 条`, {tier:'T1',inv:null,feat:'export'});
   const otherTemp = new Set(dbAll(`SELECT id FROM task WHERE type='temp' AND owner_no<>'1012'`).map(r => r.id));
   check('导出不包含别人的临时任务',
     ![...fileIds].some(id => otherTemp.has(id)),
-    `别人的临时任务 ${otherTemp.size} 条 / 文件里混入 ${[...fileIds].filter(id => otherTemp.has(id)).length} 条`);
+    `别人的临时任务 ${otherTemp.size} 条 / 文件里混入 ${[...fileIds].filter(id => otherTemp.has(id)).length} 条`, {tier:'T1',inv:null,feat:'export'});
   const tempRow = rows2.filter(r => r[0] === 't_e2e_export_temp');
   check('临时任务出现在导出里，类型列是「临时」，整条只占一行',
     tempRow.length === 1 && tempRow[0][2] === '临时' && tempRow[0][1] === 'E2E临时任务',
-    JSON.stringify(tempRow.map(r => [r[0], r[1], r[2]])));
+    JSON.stringify(tempRow.map(r => [r[0], r[1], r[2]])), {tier:'T1',inv:null,feat:'export'});
   check('临时任务行阶段相关列全空',
     tempRow.length === 1 && tempRow[0].slice(17).every(v => v === ''),
-    JSON.stringify(tempRow.length ? tempRow[0].slice(17) : null));
+    JSON.stringify(tempRow.length ? tempRow[0].slice(17) : null), {tier:'T1',inv:null,feat:'export'});
 
   /* 用 DB 直查对账：上面那条是「文件 vs /api/state」，两边都出自同一个接口实现，
      真出偏差时会一起错。这里换成与接口无关的 SQL，按 Spec §4.1 的定义域直接取。 */
@@ -3645,7 +3702,7 @@ async function main() {
       AND (assignee_no IS NULL OR assignee_no='' OR assignee_no='1012')`).map(r => r.id));
   check('导出集合与库里直查一致（不拿 /api/state 自证）',
     dbIds.size === fileIds.size && [...dbIds].every(id => fileIds.has(id)),
-    `库 ${dbIds.size} / 文件 ${fileIds.size}`);
+    `库 ${dbIds.size} / 文件 ${fileIds.size}`, {tier:'T1',inv:null,feat:'export'});
 
   /* 换个人导出：文件里只能有他自己的任务。共用同一份数据时最容易漏的就是这条。 */
   const expB = await fetch(BASE + '/api/export/tasks.csv', { headers: { Cookie: 'sid=' + (await sidOf('1002')) } });
@@ -3656,44 +3713,44 @@ async function main() {
   check('第二个用户导出：只有他自己的任务，不含他人任务 id',
     expB.status === 200 && rowsB.length > 0 && [...ownersB].every(no => no === '1002')
       && !rowsB.some(r => r[0] === 't_e2e_export'),
-    `${expB.status} / 负责人列=${[...ownersB].join(',')} / ${rowsB.length} 行`);
+    `${expB.status} / 负责人列=${[...ownersB].join(',')} / ${rowsB.length} 行`, {tier:'T0',inv:null,feat:'export'});
 
   const expectRows = mineTasks.reduce((n, t) => n + Math.max(1, (t.stages || []).length), 0);
-  check('行数 = 任务数 + 阶段数（无阶段任务占一行）', rows2.length === expectRows, `实际 ${rows2.length} / 期望 ${expectRows}`);
+  check('行数 = 任务数 + 阶段数（无阶段任务占一行）', rows2.length === expectRows, `实际 ${rows2.length} / 期望 ${expectRows}`, {tier:'T1',inv:null,feat:'export'});
 
   const contBad = rows2.filter(r => !r[0]).filter(r => r.slice(0, 17).some(v => v !== '')).length;
-  check('续行规则：后续阶段行的任务级列必须全空', contBad === 0, `非空续行 ${contBad}`);
+  check('续行规则：后续阶段行的任务级列必须全空', contBad === 0, `非空续行 ${contBad}`, {tier:'T1',inv:null,feat:'export'});
 
   /* 规则实例的步骤没有 id：以前导出按 id 过滤，这些段在页面上有、文件里没有（静默吞掉 12 行）。
      R1a 要求照样一行，这里卡住它别再退化。 */
   const idless = mineTasks.reduce((n, t) => n + (t.stages || []).filter(s => s && !s.id && s.name).length, 0);
   const blankIdRows = rows2.filter(r => r[17] === '' && (r[18] || '') !== '').length;
   check('无编号阶段照样占一行（不按 id 静默丢掉）', idless > 0 && blankIdRows === idless,
-    `无编号阶段 ${idless} / 文件里 ${blankIdRows}`);
+    `无编号阶段 ${idless} / 文件里 ${blankIdRows}`, {tier:'T1',inv:null,feat:'export'});
 
   const expRow = rows2.filter(r => r[0] === 't_e2e_export');
   const expCont = rows2.filter(r => !r[0] && r[17] === 'e2');
   const expS1 = (((stNow.tasks || []).find(t => t.id === 't_e2e_export') || {}).stages || []).find(s => s.id === 'e1') || {};
   check('一行一阶段：两段拆两行，第二行任务级列留空',
     expRow.length === 1 && expCont.length === 1 && expCont[0][0] === '',
-    `${expRow.length} / ${expCont.length}`);
+    `${expRow.length} / ${expCont.length}`, {tier:'T1',inv:null,feat:'export'});
   const r0 = expRow[0] || [];
-  check('暂缓任务原样导出为「暂缓」（四值不降级）', r0[3] === '暂缓', `状态=${r0[3]}`);
+  check('暂缓任务原样导出为「暂缓」（四值不降级）', r0[3] === '暂缓', `状态=${r0[3]}`, {tier:'T1',inv:null,feat:'export'});
   check('标题里的逗号和引号按 RFC4180 转义后能原样读回',
-    r0[1] === 'E2E导出,含"引号"', `读回=${r0[1]}`);
+    r0[1] === 'E2E导出,含"引号"', `读回=${r0[1]}`, {tier:'T1',inv:null,feat:'export'});
   check('分类主列是名称、末尾 ID 列是原值', r0[6] === '业务交付' && r0[15] === '1012_c2' && r0[16] === '1012_c22',
-    `${r0[6]} / ${r0[15]} / ${r0[16]}`);
+    `${r0[6]} / ${r0[15]} / ${r0[16]}`, {tier:'T1',inv:null,feat:'export'});
   check('阶段列带编号/名称/负责人/完成/完成日/父阶段编号',
     r0[17] === 'e1' && r0[18] === '段一' && r0[19] === '2026-11-01' && r0[20] === '2026-11-10'
     && r0[21] === '' && r0[22] === '1' && r0[23] === String(expS1.doneAt || '') && r0[23] !== ''
     && expCont[0][24] === 'e1',
-    JSON.stringify(expRow[0].slice(17)));
+    JSON.stringify(expRow[0].slice(17)), {tier:'T1',inv:null,feat:'export'});
 
   const doneRow = rows2.find(r => r[0] === 't_e2e_export_done') || [];
   const doneSt = (((stNow.tasks || []).find(t => t.id === 't_e2e_export_done') || {}).stages || [])[0] || {};
   check('已完成任务的「完成日期」取叶子阶段 doneAt',
     doneRow[3] === '已完成' && doneSt.doneAt && doneRow[13] === doneSt.doneAt,
-    `${doneRow[3]} / ${doneRow[13]} vs ${doneSt.doneAt}`);
+    `${doneRow[3]} / ${doneRow[13]} vs ${doneSt.doneAt}`, {tier:'T1',inv:null,feat:'export'});
 
   /* --- 导出：临时任务（无阶段）的完成日期落在任务上 ---
      这一列以前对无阶段任务永远是空。要求：完成时记服务端当天、取消完成清空、
@@ -3706,13 +3763,13 @@ async function main() {
   const tmpDb1 = dbGet('SELECT status,done_at FROM task WHERE id=?', TMPD) || {};
   check('临时任务标记完成：服务端把完成日期落在任务上',
     tmpOn.ok !== false && tmpDb1.status === 'done' && /^\d{4}-\d{2}-\d{2}$/.test(tmpDb1.done_at || ''),
-    JSON.stringify(tmpDb1));
+    JSON.stringify(tmpDb1), {tier:'T1',inv:null,feat:'export'});
   let expT = Buffer.from(await (await fetch(BASE + '/api/export/tasks.csv',
     { headers: { Cookie: 'sid=' + (await sidOf('1012')) } })).arrayBuffer()).toString('utf8');
   let rowT = expT.split('\r\n').filter(l => l.length).slice(4).map(csvSplit).find(r => r[0] === TMPD) || [];
   check('导出：临时任务完成日期输出到「完成日期」列',
     rowT[3] === '已完成' && rowT[13] === tmpDb1.done_at,
-    JSON.stringify({ status: rowT[3], completed: rowT[13], db: tmpDb1.done_at }));
+    JSON.stringify({ status: rowT[3], completed: rowT[13], db: tmpDb1.done_at }), {tier:'T1',inv:null,feat:'export'});
 
   const tmpOff = await act('/api/sync', { me: '1012', tasks: [{ id: TMPD, status: 'todo' }] });
   const tmpDb2 = dbGet('SELECT status,done_at FROM task WHERE id=?', TMPD) || {};
@@ -3721,7 +3778,7 @@ async function main() {
   rowT = expT.split('\r\n').filter(l => l.length).slice(4).map(csvSplit).find(r => r[0] === TMPD) || [];
   check('取消完成：完成日期跟着清空，不留脏数据',
     tmpOff.ok !== false && tmpDb2.status === 'todo' && !tmpDb2.done_at && rowT[13] === '',
-    JSON.stringify({ status: tmpDb2.status, done_at: tmpDb2.done_at, completed: rowT[13] }));
+    JSON.stringify({ status: tmpDb2.status, done_at: tmpDb2.done_at, completed: rowT[13] }), {tier:'T1',inv:null,feat:'export'});
 
   /* 存量形状：已完成、但没有 done_at。导出必须留空，不能拿今天顶。 */
   const TMPL = 't_e2e_temp_legacy_done';
@@ -3737,7 +3794,7 @@ async function main() {
     { headers: { Cookie: 'sid=' + (await sidOf('1012')) } })).arrayBuffer()).toString('utf8');
   const rowL = expL.split('\r\n').filter(l => l.length).slice(4).map(csvSplit).find(r => r[0] === TMPL) || [];
   check('存量已完成临时任务没有完成日期：导出留空，不补假日期',
-    rowL[3] === '已完成' && rowL[13] === '', JSON.stringify({ status: rowL[3], completed: rowL[13] }));
+    rowL[3] === '已完成' && rowL[13] === '', JSON.stringify({ status: rowL[3], completed: rowL[13] }), {tier:'T1',inv:null,feat:'export'});
   await push('1012', { del: { tasks: [TMPD, TMPL] } });
 
   /* --- 导出：父子关系两列；派出去的段，负责人/完成读子专项（派生值） --- */
@@ -3762,17 +3819,17 @@ async function main() {
   const pRow = rowsP.find(r => r[0] === PEXP) || [];
   const z1Row = rowsP.find(r => r[0] === '' && r[17] === 'z1') || [];
   check('导出：顶层任务的「父任务编号 / 父任务阶段编号」留空',
-    pRow.length === 27 && pRow[25] === '' && pRow[26] === '', JSON.stringify((pRow || []).slice(25)));
+    pRow.length === 27 && pRow[25] === '' && pRow[26] === '', JSON.stringify((pRow || []).slice(25)), {tier:'T1',inv:null,feat:'export'});
   check('导出：派出去那一段的负责人与完成态读子专项（不落回 stage.who）',
     z1Row.length === 27 && z1Row[21] === '1003' && z1Row[22] === '1' && z1Row[23] !== '' && z1Row[24] === 'z0',
-    JSON.stringify((z1Row || []).slice(21)));
+    JSON.stringify((z1Row || []).slice(21)), {tier:'T1',inv:null,feat:'export'});
 
   const expC = await fetch(BASE + '/api/export/tasks.csv', { headers: { Cookie: 'sid=' + (await sidOf('1003')) } });
   const rowsC = Buffer.from(await expC.arrayBuffer()).toString('utf8').split('\r\n').filter(l => l.length).slice(4).map(csvSplit);
   const cRow = rowsC.find(r => r[0] === CEXP) || [];
   check('导出：子专项那行填上父任务编号与父任务阶段编号（按列名可回灌）',
     cRow.length === 27 && cRow[25] === PEXP && cRow[26] === 'z1'
-      && cRow.slice(17, 25).every(v => v === ''), JSON.stringify((cRow || []).slice(25)));
+      && cRow.slice(17, 25).every(v => v === ''), JSON.stringify((cRow || []).slice(25)), {tier:'T1',inv:null,feat:'export'});
   await push('1003', { del: { tasks: [CEXP] } });
   await push('1012', { del: { tasks: [PEXP] } });
 
@@ -3789,7 +3846,7 @@ async function main() {
   const tsTask = ((await stateAs('1012')).tasks || []).find(t => t.id === TSID) || {};
   check('state：任务暴露只读 doneAt/createdAt，与库值一致',
     'doneAt' in tsTask && 'createdAt' in tsTask && tsTask.createdAt === tsDb0.created_at && tsTask.doneAt === null,
-    JSON.stringify({ doneAt: tsTask.doneAt, createdAt: tsTask.createdAt, db: tsDb0 }));
+    JSON.stringify({ doneAt: tsTask.doneAt, createdAt: tsTask.createdAt, db: tsDb0 }), {tier:'T1',inv:null,feat:'export'});
   await act('/api/sync', { me: '1012', tasks: [{ id: TSID, status: 'done' }] });
   const tsDb1 = dbGet('SELECT created_at,done_at FROM task WHERE id=?', TSID) || {};
   await apiAs('1012', '/api/sync', { me: '1012', tasks: [{ id: TSID, status: 'done',
@@ -3797,10 +3854,10 @@ async function main() {
   const tsDb2 = dbGet('SELECT created_at,done_at FROM task WHERE id=?', TSID) || {};
   check('sync 夹带 doneAt/createdAt 不改库值（服务端说了算）',
     tsDb2.done_at === tsDb1.done_at && tsDb2.created_at === tsDb0.created_at,
-    JSON.stringify({ before: tsDb1, after: tsDb2 }));
+    JSON.stringify({ before: tsDb1, after: tsDb2 }), {tier:'T0',inv:null,feat:'export'});
   const tsTask2 = ((await stateAs('1012')).tasks || []).find(t => t.id === TSID) || {};
   check('state：doneAt 反映实际完成日期', tsTask2.doneAt === tsDb1.done_at,
-    JSON.stringify({ state: tsTask2.doneAt, db: tsDb1.done_at }));
+    JSON.stringify({ state: tsTask2.doneAt, db: tsDb1.done_at }), {tier:'T1',inv:null,feat:'export'});
   /* 存量形状：已完成但没有 done_at —— state 暴露 null，不编日期 */
   const TSL = 't_e2e_ts_legacy';
   await push('1012', { del: { tasks: [TSL] } });
@@ -3812,9 +3869,10 @@ async function main() {
     { cwd: ROOT });
   const tsLegacy = ((await stateAs('1012')).tasks || []).find(t => t.id === TSL) || {};
   check('存量已完成无 done_at：state 暴露 null，不编日期',
-    tsLegacy.status === 'done' && tsLegacy.doneAt === null, JSON.stringify({ status: tsLegacy.status, doneAt: tsLegacy.doneAt }));
+    tsLegacy.status === 'done' && tsLegacy.doneAt === null, JSON.stringify({ status: tsLegacy.status, doneAt: tsLegacy.doneAt }), {tier:'T1',inv:null,feat:'export'});
   await push('1012', { del: { tasks: [TSID, TSL] } });
 
+  if (!CORE) { /* 纯 T1 流程块：E2E_TIER=core 跳过（分级节奏见 AGENTS.md §3） */
   /* --- 今日待办：等你决策行 + 风险重排 + 重点标记 ---
      决策项从承接台派生到首屏（不新增录入）；排序=未完成先→逾期→临期≤3天→优先级/时间；
      合并序列前 3 条未完成标重点；阈值口径写在 UI 上。 */
@@ -3849,7 +3907,7 @@ async function main() {
       go: !!el.querySelector('[data-act="go"][data-view="intake"]') }; })()`);
   check('今日首屏「等你决策」：整件事带接收、分段带去承接台',
     !!dec && dec.txt.includes('E2E决策整件事') && dec.txt.includes('E2E决策分段') && dec.accept && dec.go,
-    JSON.stringify(dec));
+    JSON.stringify(dec), {tier:'T1',inv:null,feat:'today'});
   /* 非工作日 occOn 不铺区间项（SOON/NORM 是跨天区间，周末/节假日根本不出行）——
      排序/重点标/临期黄标只在工作日断言；逾期结转与完成沉底任何日子都必须成立。 */
   const isWkDay = await js('isWorkday(TODAY)');
@@ -3863,21 +3921,21 @@ async function main() {
   if (isWkDay) {
     check('今日重排：逾期（低优先级）排在临期/普通之前，完成沉底',
       idx(OV) >= 0 && idx(OV) < idx(SOON) && idx(SOON) < idx(NORM) && idx(NORM) < idx(DN),
-      JSON.stringify({ ov: idx(OV), soon: idx(SOON), norm: idx(NORM), dn: idx(DN) }));
+      JSON.stringify({ ov: idx(OV), soon: idx(SOON), norm: idx(NORM), dn: idx(DN) }), {tier:'T1',inv:null,feat:'today'});
     const unfin = rows.filter(r => !r.done);
     check('合并序列前 3 条未完成标「重点」，第 4 条不标',
       unfin.length >= 4 && unfin.slice(0, 3).every(r => r.hot) && !unfin[3].hot,
-      JSON.stringify(unfin.slice(0, 5)));
+      JSON.stringify(unfin.slice(0, 5)), {tier:'T1',inv:null,feat:'today'});
     check('逾期≥3天标红写天数、临期≤3天标黄写剩余（口径显式）',
-      ovTag === '已逾期 5 天' && soonTag === '剩 2 天', JSON.stringify({ ovTag, soonTag }));
+      ovTag === '已逾期 5 天' && soonTag === '剩 2 天', JSON.stringify({ ovTag, soonTag }), {tier:'T1',inv:null,feat:'today'});
   } else {
     check('非工作日重排：逾期结转仍排在完成沉底之前，区间项按既有规则不铺',
       idx(OV) >= 0 && idx(OV) < idx(DN) && idx(SOON) < 0 && idx(NORM) < 0,
-      JSON.stringify({ ov: idx(OV), dn: idx(DN), soon: idx(SOON), norm: idx(NORM) }));
-    check('逾期≥3天标红写天数（口径显式）', ovTag === '已逾期 5 天', JSON.stringify({ ovTag }));
+      JSON.stringify({ ov: idx(OV), dn: idx(DN), soon: idx(SOON), norm: idx(NORM) }), {tier:'T1',inv:null,feat:'today'});
+    check('逾期≥3天标红写天数（口径显式）', ovTag === '已逾期 5 天', JSON.stringify({ ovTag }), {tier:'T1',inv:null,feat:'today'});
   }
   const hintTxt = await js(`document.querySelector('#view .card-h').innerText`);
-  check('今日 hint 写明排序与重点规则', hintTxt.includes('逾期') && hintTxt.includes('临期≤3天') && hintTxt.includes('重点'), hintTxt);
+  check('今日 hint 写明排序与重点规则', hintTxt.includes('逾期') && hintTxt.includes('临期≤3天') && hintTxt.includes('重点'), hintTxt, {tier:'T1',inv:null,feat:'today'});
   await shot('19-today-decision');
   await push('1012', { del: { tasks: [OV, SOON, NORM, DN, 'nt_' + DEC_S + '_z1'] } });
   await push('1001', { del: { tasks: [DEC_A, DEC_S] } });
@@ -3912,19 +3970,19 @@ async function main() {
   check('风险条排序：红>黄>天数降序（等9天>逾期5天>等5天>剩1天）',
     riskRows.length === 4 && riskRows[0].target === 'intake-card-' + R3 && riskRows[1].target === 'intake-card-' + R1
       && riskRows[2].target === 'intake-card-' + R2 && riskRows[3].target === 'intake-card-' + R4,
-    JSON.stringify(riskRows));
+    JSON.stringify(riskRows), {tier:'T1',inv:null,feat:'today'});
   check('风险条文案含天数与原因',
     riskRows[0].t.includes('等待 9 天') && riskRows[1].t.includes('已逾期 5 天')
       && riskRows[2].t.includes('等待 5 天') && riskRows[3].t.includes('剩 1 天'),
-    JSON.stringify(riskRows.map(r => r.t)));
+    JSON.stringify(riskRows.map(r => r.t)), {tier:'T1',inv:null,feat:'today'});
   const riskLegend = await js(`document.querySelector('#intakeRisk .hint').textContent`);
-  check('风险条显式写明阈值口径', riskLegend.includes('逾期≥3天红') && riskLegend.includes('等待>3天黄'), riskLegend);
+  check('风险条显式写明阈值口径', riskLegend.includes('逾期≥3天红') && riskLegend.includes('等待>3天黄'), riskLegend, {tier:'T1',inv:null,feat:'today'});
   await shot('20-intake-risk');
   await js(`document.querySelector('#intakeRisk .risk-item').click()`);
   await sleep(300);
   const flashed = await js(`(function(){ const c = document.getElementById('intake-card-${R3}');
     return !!(c && c.classList.contains('flash')); })()`);
-  check('点击风险条定位对应卡片并闪烁', flashed === true, String(flashed));
+  check('点击风险条定位对应卡片并闪烁', flashed === true, String(flashed), {tier:'T1',inv:null,feat:'today'});
   await shot('20b-intake-flash');
   await push('1001', { del: { tasks: [R1, R2, R3, R4] } });
 
@@ -3969,19 +4027,19 @@ async function main() {
   await sleep(400);
   const rptOpen = await js(`({show: document.querySelector('#modalWrap').classList.contains('show'),
     wide: document.querySelector('#modal').classList.contains('wide'), has: !!document.querySelector('#rptWrap')})`);
-  check('报告弹窗打开：宽版 + 预览区存在', rptOpen.show && rptOpen.wide && rptOpen.has, JSON.stringify(rptOpen));
+  check('报告弹窗打开：宽版 + 预览区存在', rptOpen.show && rptOpen.wide && rptOpen.has, JSON.stringify(rptOpen), {tier:'T1',inv:null,feat:'today'});
   const W1 = await txt('#rptWrap');
   check('周报：区间标签 + 草稿标注 + 完成口径写在页面上',
-    W1.includes('本周') && W1.includes('草稿') && W1.includes('实际完成日期'), W1.slice(0, 120));
+    W1.includes('本周') && W1.includes('草稿') && W1.includes('实际完成日期'), W1.slice(0, 120), {tier:'T1',inv:null,feat:'today'});
   check('本期完成只含实际完成日在区间内的任务（两期间在内、区间外不在）',
     W1.includes('E2E报两期间完成') && !W1.includes('E2E报区间外完成')
       && W1.includes('达成标准：交付评审通过')
       && W1.includes('E2E报边界完成') === inW(dEdge),
-    JSON.stringify({ edge: dEdge, inW: inW(dEdge) }));
+    JSON.stringify({ edge: dEdge, inW: inW(dEdge) }), {tier:'T1',inv:null,feat:'today'});
   check('无日期存量完成不混入列表，单列计数不编日期',
-    !W1.includes('E2E报存量无日期') && /另有 \d+ 项历史完成未记录实际完成日期/.test(W1), W1.slice(0, 200));
+    !W1.includes('E2E报存量无日期') && /另有 \d+ 项历史完成未记录实际完成日期/.test(W1), W1.slice(0, 200), {tier:'T1',inv:null,feat:'today'});
   check('团队吞吐：下属完成数与派发接收率带口径标注',
-    W1.includes('派发接收率') && W1.includes('口径') && W1.includes('李明'), W1.slice(-200));
+    W1.includes('派发接收率') && W1.includes('口径') && W1.includes('李明'), W1.slice(-200), {tier:'T1',inv:null,feat:'today'});
   await shot('21-report-week');
   await js(`document.querySelector('[data-act="rpt-period"][data-p="month"]').click(); 'ok'`);
   await sleep(300);
@@ -3989,15 +4047,16 @@ async function main() {
   check('月报切换：预览变化且边界任务按区间归属出现/消失',
     W2 !== W1 && W2.includes('本月') && W2.includes('E2E报两期间完成') && !W2.includes('E2E报区间外完成')
       && W2.includes('E2E报边界完成') === inM(dEdge),
-    JSON.stringify({ edge: dEdge, inM: inM(dEdge), changed: W2 !== W1 }));
+    JSON.stringify({ edge: dEdge, inM: inM(dEdge), changed: W2 !== W1 }), {tier:'T1',inv:null,feat:'today'});
   await shot('21b-report-month');
   const copyBtn = await js(`(document.querySelector('#modal [data-act="modal-ok"]')||{}).textContent || ''`);
-  check('复制按钮存在（复制后弹窗保持打开供审核）', copyBtn.includes('复制'), copyBtn);
+  check('复制按钮存在（复制后弹窗保持打开供审核）', copyBtn.includes('复制'), copyBtn, {tier:'T1',inv:null,feat:'today'});
   await js(`document.querySelector('[data-act="modal-cancel"]').click(); 'ok'`);
   await sleep(200);
   await push('1012', { del: { tasks: [PW, PB, PO, PL, PPEN] } });
   await push('1002', { del: { tasks: [PS] } });
   await push('1003', { del: { tasks: [PACC] } });
+  } /* end T1-only */
 
   /* --- 改密：旧密码失效、新密码可用、其它会话被吊销 --- */
   const otherSid = (await loginSid('1004')).sid;
@@ -4006,10 +4065,10 @@ async function main() {
   const newLogin = await loginSid('1004', 'E2ePassw0rd');
   const kicked = await fetch(BASE + '/api/state', { headers: { Cookie: 'sid=' + otherSid } });
   check('改密后：旧密码失效、新密码可用', (chg.json || {}).ok === true && oldLogin.ok === false && newLogin.ok === true,
-    `改密=${(chg.json || {}).ok} 旧=${oldLogin.ok} 新=${newLogin.ok}`);
-  check('改密会吊销本人的其它会话（当前这条保留）', kicked.status === 401, String(kicked.status));
+    `改密=${(chg.json || {}).ok} 旧=${oldLogin.ok} 新=${newLogin.ok}`, {tier:'T0',inv:null,feat:'auth'});
+  check('改密会吊销本人的其它会话（当前这条保留）', kicked.status === 401, String(kicked.status), {tier:'T0',inv:null,feat:'auth'});
   const selfStill = await fetch(BASE + '/api/state', { headers: { Cookie: 'sid=' + (await sidOf('1004')) } });
-  check('改密用的当前会话仍然有效', selfStill.status === 200, String(selfStill.status));
+  check('改密用的当前会话仍然有效', selfStill.status === 200, String(selfStill.status), {tier:'T0',inv:null,feat:'auth'});
 
   /* --- 退出登录 --- */
   const l5 = await loginSid('1005');
@@ -4017,7 +4076,7 @@ async function main() {
     method: 'POST', headers: { Cookie: 'sid=' + l5.sid, 'Content-Type': 'application/json' }, body: '{}'
   });
   const afterLo = await fetch(BASE + '/api/state', { headers: { Cookie: 'sid=' + l5.sid } });
-  check('退出登录后会话立即失效', lo.status === 200 && afterLo.status === 401, `${lo.status}/${afterLo.status}`);
+  check('退出登录后会话立即失效', lo.status === 200 && afterLo.status === 401, `${lo.status}/${afterLo.status}`, {tier:'T0',inv:null,feat:'auth'});
 
   /* 一个从没登录过的新人：库里连 cred 行都还没有，但密码同样是工号。
      名单口径必须包含他，否则「还在用初始密码的人」这张表会漏掉风险最大的一批。 */
@@ -4034,7 +4093,7 @@ async function main() {
   const plainNo = '1012';
   if (!ADMIN_PWD) {
     check('管理账号用例：没有拿到一次性初始密码，本轮跳过', false,
-      '请用 node _dev/verify.mjs --full（它会从启动日志抓密码并传入）');
+      '请用 node _dev/verify.mjs --full（它会从启动日志抓密码并传入）', {tier:'T1',inv:null,feat:'auth'});
   } else {
     const first = await loginSid('admin', ADMIN_PWD);
     const blocked = await fetch(BASE + '/api/state', { headers: { Cookie: 'sid=' + first.sid } });
@@ -4042,13 +4101,13 @@ async function main() {
     check('admin 首次登录：返回 mustChange，改密前 /api/state 被拒',
       first.ok === true && first.admin === true && first.mustChange === true
         && blocked.status === 403 && blockedBody.mustChange === true,
-      JSON.stringify({ ok: first.ok, admin: first.admin, mustChange: first.mustChange, st: blocked.status }));
+      JSON.stringify({ ok: first.ok, admin: first.admin, mustChange: first.mustChange, st: blocked.status }), {tier:'T0',inv:null,feat:'auth'});
 
     const adminInRoster = dbGet("SELECT COUNT(*) c FROM emp WHERE no='admin'");
     const stEmp = await stateAs(plainNo);
     check('admin 不在花名册里，也不出现在任何人的同事列表里',
       !!adminInRoster && adminInRoster.c === 0 && !((stEmp || {}).roster || []).some(x => x.no === 'admin'),
-      `emp=${adminInRoster && adminInRoster.c}`);
+      `emp=${adminInRoster && adminInRoster.c}`, {tier:'T1',inv:null,feat:'auth'});
 
     const chg = await fetch(BASE + '/api/password', {
       method: 'POST', headers: { Cookie: 'sid=' + first.sid, 'Content-Type': 'application/json' },
@@ -4057,7 +4116,7 @@ async function main() {
     const asAdmin = await loginSid('admin', ADMIN_NEW);
     check('admin 改掉一次性密码后：新密码可登录、不再要求改密',
       chg.ok === true && asAdmin.ok === true && asAdmin.mustChange === false,
-      JSON.stringify({ chg: chg.ok, login: asAdmin.ok, mustChange: asAdmin.mustChange }));
+      JSON.stringify({ chg: chg.ok, login: asAdmin.ok, mustChange: asAdmin.mustChange }), {tier:'T1',inv:null,feat:'auth'});
 
     const adminApi = async (path, body) => {
       const r = await fetch(BASE + path, {
@@ -4074,39 +4133,39 @@ async function main() {
     check('admin 的 /api/state 没有任何业务数据（任务/花名册/下属都为空）',
       st.status === 200 && (st.json || {}).admin === true
         && ((st.json || {}).tasks || []).length === 0 && ((st.json || {}).roster || []).length === 0,
-      JSON.stringify({ status: st.status, tasks: ((st.json || {}).tasks || []).length }));
+      JSON.stringify({ status: st.status, tasks: ((st.json || {}).tasks || []).length }), {tier:'T0',inv:null,feat:'auth'});
 
     const forbid = await apiAs(plainNo, '/api/admin/reset-password', { me: plainNo, no: '1004' });
-    check('普通员工调用重置密码 → 403', forbid.status === 403, String(forbid.status));
+    check('普通员工调用重置密码 → 403', forbid.status === 403, String(forbid.status), {tier:'T0',inv:null,feat:'auth'});
     const forbidList = await apiAs(plainNo, '/api/admin/initial-passwords');
-    check('普通员工看初始密码名单 → 403', forbidList.status === 403, String(forbidList.status));
+    check('普通员工看初始密码名单 → 403', forbidList.status === 403, String(forbidList.status), {tier:'T0',inv:null,feat:'auth'});
     const forbidSess = await apiAs(plainNo, '/api/admin/sessions');
-    check('普通员工看会话设备 → 403', forbidSess.status === 403, String(forbidSess.status));
+    check('普通员工看会话设备 → 403', forbidSess.status === 403, String(forbidSess.status), {tier:'T0',inv:null,feat:'auth'});
 
     const reset = await adminApi('/api/admin/reset-password', { no: '1004' });
     const backLogin = await loginSid('1004', '1004');
     const staleSid = await fetch(BASE + '/api/state', { headers: { Cookie: 'sid=' + (await sidOf('1004')) } });
     check('admin 重置后：目标可用工号重新登录，旧会话全部失效',
       (reset.json || {}).ok === true && backLogin.ok === true && staleSid.status === 401,
-      `${(reset.json || {}).ok}/${backLogin.ok}/${staleSid.status}`);
+      `${(reset.json || {}).ok}/${backLogin.ok}/${staleSid.status}`, {tier:'T0',inv:null,feat:'auth'});
 
     const list = await adminApi('/api/admin/initial-passwords');
     const one = ((list.json || {}).list || []).find(x => x.no === '1004') || {};
     check('初始密码名单列出重置回来的人，并带首次登录时间/IP',
       (list.json || {}).ok === true && one.no === '1004' && !!one.firstLoginAt && 'firstLoginIp' in one,
-      JSON.stringify(one).slice(0, 160));
+      JSON.stringify(one).slice(0, 160), {tier:'T1',inv:null,feat:'auth'});
 
     const never = ((list.json || {}).list || []).find(x => x.no === NEVERNO) || {};
     check('初始密码名单包含「从没登录过、仍是默认密码」的人（firstLoginAt 为空）',
       neverHasCred === false && never.no === NEVERNO && never.firstLoginAt === null && never.neverLoggedIn === true,
-      `cred=${neverHasCred} / ${JSON.stringify(never).slice(0, 120)}`);
+      `cred=${neverHasCred} / ${JSON.stringify(never).slice(0, 120)}`, {tier:'T1',inv:null,feat:'auth'});
 
     const sess = await adminApi('/api/admin/sessions');
     const sessRows = (sess.json || {}).list || [];
     check('会话与设备：能看到 admin 自己的会话，且没有把 admin 当成员工',
       (sess.json || {}).ok === true && sessRows.some(x => x.no === 'admin')
         && !sessRows.some(x => x.no === '005822'),
-      `${sessRows.length} 条`);
+      `${sessRows.length} 条`, {tier:'T1',inv:null,feat:'auth'});
   }
 
   /* 临时工号用完删掉，别留在测试库花名册里 */
@@ -4123,9 +4182,9 @@ async function main() {
   const lockRight = await loginSid(LOCKNO, LOCKNO);
   check('连续 5 次密码错后第 6 次提示锁定',
     lockMsgs.slice(0, 5).every(m => m === '工号或密码不正确') && /尝试次数过多/.test(lockMsgs[5] || ''),
-    JSON.stringify(lockMsgs.slice(0, 6)));
+    JSON.stringify(lockMsgs.slice(0, 6)), {tier:'T0',inv:null,feat:'auth'});
   check('锁定期内正确密码也被拒（不给爆破留后门）',
-    lockRight.ok === false && lockRight.locked === true, JSON.stringify(lockRight));
+    lockRight.ok === false && lockRight.locked === true, JSON.stringify(lockRight), {tier:'T0',inv:null,feat:'auth'});
 
   /* ---------- 11 错误汇总 ---------- */
   /* 登录页要先知道「有没有会话」，会探一次 /api/state；没会话必然回 401。
@@ -4153,12 +4212,15 @@ async function main() {
     return String(e.params?.args?.[0]?.value || e.params?.type || '').slice(0, 200);
   };
   const netFail = cdp.events.filter((e) => e.method === 'Network.loadingFailed' && !e.params?.canceled);
-  check('无 JS 运行时错误', errs.length === 0, errs.slice(0, 5).map(errText).join(' | '));
+  check('无 JS 运行时错误', errs.length === 0, errs.slice(0, 5).map(errText).join(' | '), {tier:'T0',inv:null,feat:'shell'});
   check('无失败请求', netFail.length === 0,
-    netFail.slice(0, 5).map((e) => `${urlOf(e.params?.requestId)} ${e.params?.errorText || ''}`).join(' | '));
+    netFail.slice(0, 5).map((e) => `${urlOf(e.params?.requestId)} ${e.params?.errorText || ''}`).join(' | '), {tier:'T0',inv:null,feat:'shell'});
 
   const bad = results.filter((r) => !r.ok);
-  console.log(`\n===== 合计 ${results.length} 项，失败 ${bad.length} 项 =====`);
+  const t0n = results.filter((r) => r.tier === 'T0').length;
+  console.log(`\n===== 合计 ${results.length} 项（T0 ${t0n} / T1 ${results.length - t0n}）`
+    + (CORE ? `，跳过 T1 ${skipped.length} 项（断言级；另有流程块级跳过的 T1 不逐条计数），失败 ${bad.length} 项 =====`
+            : `，失败 ${bad.length} 项 =====`));
   if (bad.length) bad.forEach((b) => console.log('  失败：' + b.name + ' · ' + b.info));
   ws.close(); killTree(child.pid);
   setTimeout(() => process.exit(bad.length ? 1 : 0), 300);

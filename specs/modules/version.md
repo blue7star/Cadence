@@ -41,3 +41,4 @@ paths: version.js
 | TASK-20261118-perspective-export-range | 见 git | — | 0.16.0：上级一层透视（负责人 + 下属阶段计划）与导出时间范围；新能力 bump Y |
 | TASK-20261118-flatten-dispatch-mirror | 见 git | — | 0.16.1：整段派一人不再生成同名子段（用户可见的重复信息修复，行为不变更能力边界，bump Z）；老数据幂等迁移 |
 | TASK-20261119-manager-cognition-loop | 见 git | — | 0.17.0：管理者认知闭环（报告生成 + 今日待办/承接台增强 + 口径显式化），新能力成批按 INV-4 bump Y；CHANGELOG 同步 |
+| TASK-20261119-test-system-v2 | 见 git | — | 0.17.1：测试体系 v2（纯工程工具链改动，用户可见行为不变，按 INV-4 修复/增强档 bump Z）；`version.js --write` 由提交前统一重生成 CHANGELOG |

@@ -7,8 +7,12 @@
  * 现在只有一条：提交时当场跑语法 + 契约状态 + e2e，跑不过就不许提交。
  *
  *   node _dev/verify.mjs --fast   静态检查（秒级，改一行就跑得动）
- *   node _dev/verify.mjs --full   静态检查 + e2e（提交前跑这个；也要工作区干净）
- *   node _dev/verify.mjs --hook   pre-commit 调用：当场跑静态检查 + e2e
+ *   node _dev/verify.mjs --core   静态检查 + e2e 仅 T0（代码提交用；也要工作区干净）
+ *   node _dev/verify.mjs --full   静态检查 + e2e 全量（批完成/送审/复核；也要工作区干净）
+ *   node _dev/verify.mjs --hook   pre-commit 调用（按 staged 路径选 --core / --full）
+ *
+ * e2e 分级：T0=锁 P0 不变量（主链路不可用/丢数据/越权读写/认证失效），T1=其余。
+ * 被跳过的 T1 单列计数，绝不计为通过。节奏与判据见 AGENTS.md §3。
  *
  * 退出码：0 通过；1 不通过（pre-commit 会据此拦下提交）。
  */
@@ -21,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
 const MODE = process.argv[2] || '--fast';
-const FULL = MODE === '--full' || MODE === '--hook';
+const CORE = MODE === '--core';
+const FULL = MODE === '--full' || MODE === '--hook' || CORE;
 
 const checks = [];
 function check(name, ok, info = '') {
@@ -303,6 +308,49 @@ function gateContractSelftest() {
       : (fails.length ? fails.join(' | ') : out.split('\n').slice(-3).join(' ')));
 }
 
+/* ── 3.6 断言↔不变量覆盖 ────────────────────────────────── */
+/* 反压力阀：断言必须说清自己锁哪条不变量（inv）或属于哪个功能域（feat），
+   蓝图每条现行 INV 必须至少被一条断言引用——否则要么断言在堆积没人认领，
+   要么不变量只剩纸面承诺。执法在仓库里，不靠任何 agent 的记忆。 */
+/* 执法不在 e2e 层的 INV 在这里挂账：键=INV，值=为什么不需要 e2e 断言。
+   新增豁免要写清去处；能补断言了就删掉这行。 */
+const INV_EXEMPT = {
+  'MOD-server-api/INV-4': 'due≥阶段包络暂无 e2e 反例断言，已挂 issues.md 欠账（补断言，不是豁免）',
+  'MOD-version/INV-4': '由「版本自检」项（version.js --check）执法，不属 e2e 断言层',
+};
+function assertCoverage() {
+  const src = fs.readFileSync(path.join(ROOT, '_dev', 'e2e.mjs'), 'utf8');
+  const tagRe = /\{tier:'(T0|T1)',inv:(null|\[(?:'[^']*'(?:,\s*'[^']*')*)\]|'[^']*'),feat:'([^']*)'\}/g;
+  const tags = [...src.matchAll(tagRe)];
+  const sites = (src.match(/^[ \t]*check\(/gm) || []).length;
+  const bad = [];
+  if (tags.length !== sites) bad.push(`打标 ${tags.length} 处 ≠ 调用点 ${sites} 处——有断言没打标或打标被删`);
+  const bound = new Set();
+  let t0 = 0;
+  for (const m of tags) {
+    const [, tier, inv, feat] = m;
+    if (tier === 'T0') t0++;
+    if (inv === 'null' && !feat) bad.push('有调用点 inv/feat 全空');
+    const refs = inv === 'null' ? [] : inv.startsWith('[') ? inv.match(/'[^']+'/g).map((s) => s.slice(1, -1)) : [inv.slice(1, -1)];
+    for (const r of refs) bound.add(r);
+  }
+  /* 现行 INV：specs/modules/*.md 的 `- \`INV-n\`` 定义行，删除线（~~）排除 */
+  const current = new Set();
+  const modsDir = path.join(ROOT, 'specs', 'modules');
+  for (const f of fs.readdirSync(modsDir)) {
+    if (!f.endsWith('.md')) continue;
+    const mod = 'MOD-' + f.replace(/\.md$/, '');
+    for (const line of fs.readFileSync(path.join(modsDir, f), 'utf8').split(/\r?\n/)) {
+      const m = /^\s*-\s*`INV-(\d+)/.exec(line);
+      if (m && !line.includes('~~')) current.add(`${mod}/INV-${m[1]}`);
+    }
+  }
+  for (const r of bound) if (!current.has(r)) bad.push(`断言引用了不存在或已删除的 ${r}（INV 退役要同步摘 tag）`);
+  for (const inv of current) if (!bound.has(inv) && !INV_EXEMPT[inv]) bad.push(`${inv} 没有任何断言引用`);
+  return check(`断言↔不变量覆盖（打标 ${tags.length}：T0 ${t0}/T1 ${tags.length - t0}；现行 INV ${current.size}，豁免 ${Object.keys(INV_EXEMPT).length}）`,
+    bad.length === 0, bad.join('；'));
+}
+
 /* ── 4. 工作区 ───────────────────────────────────────────── */
 /* 只验「已经全部 add 的树」：人跑的是这份，提交的也得是这份。
    不再算摘要——没有报告要跟索引对账，唯一要证明的就是「你验的和你提交的是同一份」。 */
@@ -488,13 +536,16 @@ function postLogin(base, no, password) {
 
 function e2e(base, adminPwd) {
   /* e2e 会直接改库做夹具；把测试库路径显式传给它，它自己也会拒绝在真实库上跑。
-     admin 的一次性初始密码也从这里传给 e2e，它才能走完「首次登录 → 强制改密」。 */
+     admin 的一次性初始密码也从这里传给 e2e，它才能走完「首次登录 → 强制改密」。
+     CORE：E2E_TIER=core 让 e2e 只跑 T0——被跳过的 T1 单列计数，不计通过。 */
   const r = spawnSync(process.execPath, [path.join(ROOT, '_dev', 'e2e.mjs'), base],
-    { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, CADENCE_DB: TEST_DB, CADENCE_TEST_ADMIN_PWD: adminPwd || '' } });
+    { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, E2E_TIER: CORE ? 'core' : '', CADENCE_DB: TEST_DB, CADENCE_TEST_ADMIN_PWD: adminPwd || '' } });
   const out = (r.stdout || '') + (r.stderr || '');
   const fails = out.split('\n').filter((l) => l.startsWith('FAIL'));
   const total = out.split('\n').filter((l) => /^(PASS|FAIL)\s/.test(l)).length;
-  check(`e2e ${total} 项`, r.status === 0, fails.length ? fails.slice(0, 6).join(' | ') : '');
+  const sum = (out.match(/=====[^\n]*=====/) || [''])[0];
+  check(`e2e ${total} 项${CORE ? '（仅 T0）' : '（全量）'}`, r.status === 0,
+    (fails.length ? fails.slice(0, 6).join(' | ') : '') + (sum ? ` ${sum}` : ''));
   /* 没有 FAIL 行却退出码非 0，说明 e2e 中途崩了（页面崩、CDP 断）——
      不打印尾部就只能看到「只跑了 N 项」，完全没法定位。 */
   if (r.status !== 0 && !fails.length) {
@@ -506,12 +557,18 @@ function e2e(base, adminPwd) {
 /* ── 5. 入口 ─────────────────────────────────────────────── */
 async function main() {
   console.log(`\n[校验] ${MODE}  ${path.basename(ROOT)}\n`);
-  let ok = syntax() && version() && contracts() && gateSelftest();
+  /* fail-fast：工作区不干净先说——后面 e2e 要跑几分钟，别浪费在注定作废的树上 */
+  if (FULL && !worktreeClean()) {
+    const failed = checks.filter((c) => !c.ok);
+    console.log(`\n[不通过] ${failed.length} 项，提交会被拦下：`);
+    for (const f of failed) console.log(`  - ${f.name}${f.info ? '：' + f.info : ''}`);
+    process.exit(1);
+  }
+  let ok = syntax() && version() && contracts() && assertCoverage() && gateSelftest();
 
   if (FULL) {
     /* 提交时当场跑，不再先看有没有「验过的报告」。
        少了报告，也就没有了「手改报告骗过 pre-commit」这条缝。 */
-    ok = worktreeClean() && ok;
     /* 自己起一个读测试库副本的实例：不依赖谁先手工把 8788 点起来，
        也不会把真实库里的人的密码改成工号、把人造任务留在真实数据里。 */
     const test = await testInstance();

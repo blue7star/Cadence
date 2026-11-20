@@ -7,7 +7,7 @@ paths: _dev/, import-emp.js, .agents/gates/, .agents/templates/, .agents/scripts
 
 ## 公开行为
 - `import-emp.js`：`--dry-run` 预检、`--apply` 写库、`--on/--off` 启停用；按工号 upsert。
-- `verify.mjs`：`--fast`（语法+版本+CHANGELOG+契约状态+门禁反例）、`--full`（+工作区干净+起测试实例+e2e+重启幂等）、`--hook`（pre-commit 调用，与 `--full` 同一套，当场跑）。
+- `verify.mjs`：`--fast`（语法+版本+CHANGELOG+契约状态+门禁反例+断言↔INV 覆盖）、`--core`（+工作区干净+e2e 仅 T0）、`--full`（+工作区干净+起测试实例+e2e 全量+重启幂等）、`--hook`（pre-commit 调用，当场跑）。
 
 ## 不变量
 - `e2e.mjs`：每条用户可见行为都要有对应断言；**不许为了让测试变绿而放宽断言**。
@@ -43,3 +43,4 @@ paths: _dev/, import-emp.js, .agents/gates/, .agents/templates/, .agents/scripts
 | TASK-20261118-perspective-export-range | 见 git | — | e2e 9.9d：以父任务 owner 打开详情，断言看到下属姓名/阶段名/状态、块内无可编辑入口、第三层不出现；9.9e：导出 `from/to/preview` 的相交、按段过滤、不重复、400；导出弹窗的「全部/预览」 |
 | TASK-20261118-flatten-dispatch-mirror | 见 git | — | e2e 9.9b/9.9c/9.9d 夹具与断言改为「子专项直接挂一级段」：派发前后阶段数不变、页面无同名重复行、一级行显示待接收/承接与进度、撤回后阶段仍三行且入口恢复；9.9d 反向断言 `.stage.sub` 与重名阶段行为 0；迁移用 `_dev/make-copy.mjs` + `server.js --migrate` 在副本验证幂等并对比前后统计 |
 | TASK-20261119-manager-cognition-loop | 见 git | — | e2e 新增认知闭环断言（批1 时间戳 4：字段与库值一致、sync 夹带不改库直查 DB 对账、doneAt 反映实际完成日、存量无日期暴露 null；批2 决策行/重排/重点标 5，复核后加非工作日守护——区间项断言仅工作日跑，非工作日改断逾期结转/完成沉底/红标（4 项）；批3 风险条排序/文案/点击定位闪烁 4；批4 报告弹窗宽版、周/月切换预览变化、本期完成按实际完成日落区间、无日期存量不混入、复制按钮 7），工作日 333 项、非工作日 332 项全绿；批2/3/4 各配 1600 视口截图自审，留痕 artifacts/runs/TASK-20261119-manager-cognition-loop/walkthrough/ |
+| TASK-20261119-test-system-v2 | 见 git | — | e2e 分级：`check()` 第 4 参 `{tier,inv,feat}` 在全部 330 个调用点打标（T0 81 / T1 252，锁 P0 不变量）；`E2E_TIER=core` 只跑 T0，跳过项按断言级/块级单列计数、不计通过；`verify.mjs` 新增 `--core` 档、工作区干净检查提到最前 fail-fast、`assertCoverage()` 断言↔INV 覆盖检查（2 条执法不在 e2e 层的 INV 显式挂账）；阶段拖动用例改确定性夹具（旧锚点按月漂移，示例数据末段遇周末顺延会跨出日历可见窗口） |

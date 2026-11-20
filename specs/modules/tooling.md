@@ -8,6 +8,7 @@ paths: _dev/, import-emp.js, .agents/gates/, .agents/templates/, .agents/scripts
 ## 公开行为
 - `import-emp.js`：`--dry-run` 预检、`--apply` 写库、`--on/--off` 启停用；按工号 upsert。
 - `verify.mjs`：`--fast`（语法+版本+CHANGELOG+契约状态+门禁反例+断言↔INV 覆盖）、`--core`（+工作区干净+e2e 仅 T0）、`--full`（+工作区干净+起测试实例+e2e 全量+重启幂等）、`--hook`（pre-commit 调用，**等于 core 档**：钩子先按 staged 路径筛档，纯文档提交走 `--fast`）。
+- `agent_workflow.py`：`task start|submit|check|seal`。`seal` 只做候选对账（`base_revision..HEAD` 的 patch sha256 ↔ delivery/verdict 的 `candidate_digest`），不写账本。
 
 ## 不变量
 - `e2e.mjs`：每条用户可见行为都要有对应断言；**不许为了让测试变绿而放宽断言**。

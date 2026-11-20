@@ -600,6 +600,105 @@ def task_submit(
     }
 
 
+def _git_out(args: list[str]) -> tuple[int, bytes, str]:
+    result = subprocess.run(["git", *args], capture_output=True, check=False)
+    return result.returncode, result.stdout, result.stderr.decode("utf-8", "replace")[:200]
+
+
+def task_seal(
+    task_id: str,
+    base_revision: str | None,
+    delivery: Path | None,
+    verdict: Path | None,
+    out: Path | None,
+    run_root: Path,
+) -> dict[str, object]:
+    """Reconcile the digest that delivery/verdict must回写 for **已提交的整段工作**.
+
+    与 `_capture_diff` 分工不同：那个算的是 `git diff --binary HEAD`（尚未提交的候选），
+    这个算的是 `base_revision..HEAD`（这次任务在库里落下的全部改动）。人手算 patch 哈希
+    既容易错，也没法复现——这里把它变成一条可重复跑的命令，只对账，不写账本。
+    """
+    gate = _gate_module()
+    run_dir = run_root / task_id
+    if not run_dir.is_dir():
+        raise PublicError("run_not_found", task_id=task_id, path=run_dir.as_posix())
+    base = (base_revision or "").strip()
+    if not base:
+        base = str(gate.parse_record(run_dir / "task.md").get("base_revision", "")).strip()
+    if not base:
+        raise PublicError("missing_base_revision", task_id=task_id)
+    for rev in (base, "HEAD"):
+        code, _, err = _git_out(["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"])
+        if code != 0:
+            raise PublicError("seal_revision_not_found", revision=rev, message=err)
+    code, stdout_head, err = _git_out(["rev-parse", "--short", "HEAD"])
+    if code != 0:
+        raise PublicError("seal_revision_not_found", revision="HEAD", message=err)
+    head = stdout_head.decode("utf-8", "replace").strip()
+
+    code, patch, err = _git_out(["diff", "--binary", f"{base}..HEAD"])
+    if code != 0:
+        raise PublicError("seal_patch_failed", base_revision=base, message=err)
+    if not patch:
+        raise PublicError(
+            "seal_patch_empty",
+            base_revision=base,
+            head=head,
+            hint="base..HEAD 没有任何改动：确认 base_revision 与这次任务的范围",
+        )
+    digest = hashlib.sha256(patch).hexdigest()
+    target = out or (run_dir / "candidate-seal.patch")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(patch)
+
+    checks: list[dict[str, object]] = []
+    problems: list[dict[str, object]] = []
+    for record, path in (
+        ("delivery", delivery or (run_dir / "delivery.md")),
+        ("verdict", verdict or (run_dir / "verdict.md")),
+    ):
+        if not path.is_file():
+            problems.append({"record": record, "error_code": "seal_record_missing", "path": path.as_posix()})
+            continue
+        recorded = str(gate.parse_record(path).get("candidate_digest", "")).strip()
+        if not recorded or recorded.startswith("<"):
+            problems.append({"record": record, "error_code": "seal_record_digest_missing", "path": path.as_posix()})
+        elif recorded != digest:
+            problems.append(
+                {
+                    "record": record,
+                    "error_code": "seal_record_digest_mismatch",
+                    "path": path.as_posix(),
+                    "recorded": recorded,
+                }
+            )
+        else:
+            checks.append({"record": record, "path": path.as_posix(), "matches": True})
+    if problems:
+        # 顶层错误码取第一条具体原因（缺字段 / 不符），details 里带全部问题——
+        # 报「seal 失败」等于没报，得能一眼看出是哪份记录、写的是哪个值、该写哪个值。
+        raise PublicError(
+            str(problems[0]["error_code"]),
+            task_id=task_id,
+            base_revision=base,
+            head=head,
+            expected_digest=digest,
+            patch=target.as_posix(),
+            problems=problems,
+        )
+    return {
+        "status": "success",
+        "task_id": task_id,
+        "base_revision": base,
+        "head": head,
+        "patch": target.as_posix(),
+        "digest": digest,
+        "records": checks,
+        "ledger": "unchanged（seal 只对账；封存仍由 task submit 写入）",
+    }
+
+
 def task_check(task_id: str, run_root: Path) -> dict[str, object]:
     """Print the current state and the exact next actions, so nobody memorises order."""
     gate = _gate_module()
@@ -793,6 +892,16 @@ def build_parser() -> argparse.ArgumentParser:
     check_parser = task_commands.add_parser("check")
     check_parser.add_argument("--task-id", required=True)
     check_parser.add_argument("--run-root", default=RUNS_ROOT)
+
+    seal_parser = task_commands.add_parser(
+        "seal", help="base_revision..HEAD 生成候选 patch、算 sha256，并校验 delivery/verdict 的 candidate_digest"
+    )
+    seal_parser.add_argument("--task-id", required=True)
+    seal_parser.add_argument("--base-revision", help="省略时读 run 目录 task.md 的 base_revision")
+    seal_parser.add_argument("--delivery", help="省略时用 run 目录 delivery.md")
+    seal_parser.add_argument("--verdict", help="省略时用 run 目录 verdict.md")
+    seal_parser.add_argument("--out", help="patch 落盘位置；省略时写 run 目录 candidate-seal.patch")
+    seal_parser.add_argument("--run-root", default=RUNS_ROOT)
     return parser
 
 
@@ -847,6 +956,15 @@ def main(argv: list[str] | None = None) -> int:
                     Path(args.candidate_path) if args.candidate_path else None,
                     args.candidate_revision,
                     args.candidate_digest,
+                    run_root,
+                )
+            elif args.task_command == "seal":
+                payload = task_seal(
+                    args.task_id,
+                    args.base_revision,
+                    Path(args.delivery) if args.delivery else None,
+                    Path(args.verdict) if args.verdict else None,
+                    Path(args.out) if args.out else None,
                     run_root,
                 )
             else:

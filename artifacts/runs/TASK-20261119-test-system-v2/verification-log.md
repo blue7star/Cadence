@@ -40,3 +40,27 @@
   `_scratch/gate-selftest-contracts/`，删掉即可，不进工作区
 - 变异只在副本上做；副本由 `CADENCE_CONTRACTS_DIR` 指定，默认仍读真实目录（生产路径不变）
 
+### 批4 · `task seal`（本批）
+
+正例（两份记录都回写了正确的 digest）→ 退出码 0：
+
+```json
+{"base_revision": "a5faf5b", "digest": "8e8f9ca0b81118554a39bb2c0af83e4efdf13303d9504c42022361e9b2c8bb19",
+ "head": "341f0a2", "status": "success",
+ "records": [{"matches": true, "record": "delivery"}, {"matches": true, "record": "verdict"}]}
+```
+
+反例（verdict 故意写全 0）→ 退出码 2，错误码与两个值都给出：
+
+```json
+{"error_code": "seal_record_digest_mismatch",
+ "expected_digest": "8e8f9ca0b81118554a39bb2c0af83e4efdf13303d9504c42022361e9b2c8bb19",
+ "problems": [{"error_code": "seal_record_digest_mismatch", "record": "verdict",
+               "recorded": "00000000...0000"}]}
+```
+
+- 记录缺失时是 `seal_record_missing`；digest 写成 `<sha256>` 占位符时是 `seal_record_digest_missing`
+- base 省略时读 run 目录 `task.md` 的 `base_revision`（本例读到的就是 `a5faf5b`）
+- 只对账：不写 `events.jsonl`；测试用 `--out` 把 patch 落到仓库外，工作区无新增文件
+
+

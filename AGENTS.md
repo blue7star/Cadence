@@ -72,6 +72,11 @@ Planner 写 task.md → Worker 实现 + delivery.md → Reviewer 独立写 verdi
 ```
 
 - 契约用 `.agents/templates/` 三件套（task / delivery / verdict），事件流在 `artifacts/runs/<id>/events.jsonl`（哈希链，只追加，禁手改）。
+- **候选对账用 `task seal`，别手算 patch 哈希**：
+  `python .agents/scripts/agent_workflow.py task seal --task-id <id>` —— 按 `base_revision..HEAD` 生成 patch、算 sha256，
+  再核对 `delivery.md` / `verdict.md` 里回写的 `candidate_digest` 是否等于它。对不上就地红
+  （`seal_record_digest_mismatch`，带「写的是哪个值 / 该写哪个值」），缺字段是 `seal_record_digest_missing`。
+  它**只对账**：不改 `events.jsonl`，封存仍由 `task submit` 完成。patch 默认落在 run 目录，`--out` 可指到仓库外。
 - 旧 `docs/contracts/` 的一页三段自 2026-11-04 起**退役**，已归档到 `.agents/archive/contracts/`（只读留档），新契约不再用。
 - `git commit` 信息带 `Task: <task_id>` trailer；pre-commit 跑 `gate.py --fast --staged` 拦「已 add 的受保护路径缺契约」，CI 跑 `gate.py --ci` 拦「没有证据的合并」。
 - 树摘要与锚点账本已撤掉（2026-11-11 收口）：`verify.mjs` 不再写 `verify-report.json`、不做 `--recheck`、不认 `pass-anchors.md`。它管「这棵树现在跑不跑得通」（当场跑，凭证就是退出码），`gate.py` 管「流程走完没」，两者管的是两件事。

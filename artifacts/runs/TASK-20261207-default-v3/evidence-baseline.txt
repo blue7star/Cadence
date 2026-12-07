@@ -1,0 +1,12 @@
+baseline: 2026-12-07
+base_revision: 314ef48
+node --check server.js -> 0
+node --check _dev/e2e.mjs -> 0
+运行中的 8788（旧进程，本次改动前）:
+  / -> 200 Cadence · 初级管理者工作台（旧版）
+  /v3 -> 404（代码里有映射，但运行中的进程是拉取前的版本）
+  /old -> 404
+  /index.html -> 200 Cadence · 初级管理者工作台（旧版）
+代码事实（HEAD 314ef48）:
+  serveStatic: '/' -> index.html；'/v3' -> v3.html；无 '/old'
+  e2e: BASE 既做接口基址也做页面入口，14 处 goto(BASE) 都落在旧版页面

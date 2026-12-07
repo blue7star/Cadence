@@ -2129,9 +2129,10 @@ function logOp(actor, action, detail, ip) {
 }
 function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
-  if (rel === '/' || rel === '') rel = '/index.html';
-  /* v3 新版界面：/v3 直接出页面，旧版仍在 / */
+  /* 0.17.2 起新版 v3 是默认入口：根地址直接出新版，旧版保留在 /old 与 /index.html */
+  if (rel === '/' || rel === '') rel = '/v3.html';
   if (rel === '/v3' || rel === '/v3/') rel = '/v3.html';
+  if (rel === '/old' || rel === '/old/') rel = '/index.html';
   const file = path.join(PUBLIC_DIR, rel.replace(/^\/+/, ''));
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end('forbidden'); }
   fs.stat(file, (err, st) => {

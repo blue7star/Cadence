@@ -18,9 +18,11 @@ server.js              # HTTP 服务 + 接口 + 常规实例生成引擎
 version.js             # 版本号与更新内容的唯一定义点（含自检/生成命令）
 CHANGELOG.md           # 更新记录的人读版本（由 version.js 生成，勿手改）
 import-emp.js          # 花名册导入（CSV → emp 表，含校验与干跑）
+v3.js                  # v3 适配层：/api/v3/state 与 /api/v3/sync（复用原版引擎，不改语义）
 emp-template.csv       # 花名册模板（Excel 可直接打开填写）
-public/index.html      # 页面骨架与全部样式
-public/app.js          # 视图渲染、交互、同步
+public/v3.html         # 新版默认入口（自包含页面，根地址即此页）
+public/index.html      # 旧版页面骨架与全部样式（/old 与 /index.html 仍可打开）
+public/app.js          # 旧版视图渲染、交互、同步
 public/changelog.js    # 顶栏版本号 + 版本更新弹窗
 data/                  # 运行时数据库（已 gitignore）
 AGENTS.md              # 工程规矩与事实指针（改代码前先读）
@@ -46,7 +48,7 @@ node --no-warnings server.js          # 默认 8788
 PORT=8799 node --no-warnings server.js   # 换端口
 ```
 
-启动后可访问 `http://localhost:8788`，用种子花名册里的工号 **1012** 登录，初始密码就是工号 `1012`。路由用 `/api/login`、`/api/state`、`/api/sync`、`/api/rev`、`/api/setmgr`、`/api/demo`、`/api/reset`，加上七个动作接口 `/api/task/accept`、`/api/task/dispatch`、`/api/task/undispatch`、`/api/stage/join`、`/api/stage/toggle`、`/api/task/due`、`/api/notice/seen`（见第 4 节）。
+启动后可访问 `http://localhost:8788`（默认新版界面；旧版在 `http://localhost:8788/old`），用种子花名册里的工号 **1012** 登录，初始密码就是工号 `1012`。路由用 `/api/login`、`/api/state`、`/api/sync`、`/api/rev`、`/api/setmgr`、`/api/demo`、`/api/reset`，加上七个动作接口 `/api/task/accept`、`/api/task/dispatch`、`/api/task/undispatch`、`/api/stage/join`、`/api/stage/toggle`、`/api/task/due`、`/api/notice/seen`（见第 4 节）。
 
 **管理账号 admin**：不占工号，不在 `emp` 里，也不参与任何业务数据。初始口令固定为 **123456**（2026-11-17 起，不再随机生成）：还没改过密码时每次启动都把它幂等对齐到 123456 并打印到启动日志，重启前后一致；第一次登录必须先改密码才能进管理面板。**改过之后（`must_change=0`）重启只保留新密码，绝不重置回 123456**，也不会再打印初始口令。**没有找回入口**——忘了就删掉 `admin_auth` 里那一行，重启会恢复成 123456 并要求改密。
 

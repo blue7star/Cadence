@@ -11,12 +11,26 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const CHROME = 'C:/Users/lanmingjian/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe';
+/* 浏览器路径按机器自选：优先 CADENCE_CHROME，其次本机 Playwright 缓存，再退到系统 Chrome/Edge。
+   写死某台机器的路径，换台电脑 e2e 直接起不来——那是夹具坏了，不是产品坏了。 */
+const CHROME = (() => {
+  const cands = [
+    process.env.CADENCE_CHROME,
+    'C:/Users/lanmingjian/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe',
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe') : '',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  ].filter(Boolean);
+  return cands.find((p) => fs.existsSync(p)) || cands[1];
+})();
 /* 每次随机挑一个调试端口：固定端口在上一轮崩溃、浏览器没退干净时会撞车。
    撞车后的表现极具误导性——新浏览器起不来，脚本连到的其实是上一轮那个卡住的页面，
    于是到处「CDP timeout」，看起来像应用坏了。 */
 const PORT = 9300 + Math.floor(Math.random() * 200);
 const BASE = process.argv[2] || 'http://localhost:8788';
+/* 0.17.2 起默认入口是 v3：旧版全量套件仍打旧页——页面入口单独指 /index.html，接口基址仍用 BASE。 */
+const PAGE = BASE.replace(/\/+$/, '') + '/index.html';
 /* e2e 的固定基线会直接改库：把全员密码重置成工号、删测试工号、造夹具任务。
    这些一旦落在真实库上，「跑一次自检」就等于改一次业务数据，而且没有任何提示。
    所以库路径必须由调用方显式给出，且不允许指向真实库：
@@ -257,7 +271,7 @@ async function main() {
     /* setCookie 属于 Network 域，先 enable 一次（重复调用无害） */
     try { await S('Network.enable'); } catch { }
     await S('Network.setCookie', { name: 'sid', value: sid, url: BASE, path: '/', httpOnly: true });
-    await goto(BASE);
+    await goto(PAGE);
     await sleep(1200);
   };
   /* E2E_NO_SHOT=1：只跑断言不截图。内存紧张时无头浏览器截图会卡住，排查用。
@@ -290,7 +304,29 @@ async function main() {
 
   /* ---------- 1 登录 ---------- */
   /* ---------- 0 固定基线 ---------- */
-  await goto(BASE);
+  /* 0.17.2：默认入口从旧版切到 v3——根地址出新版，旧版退到 /old（/index.html 仍直达）。
+     这四条先锁入口，再让后面的旧版断言从 /index.html 进。 */
+  {
+    const origin = BASE.replace(/\/+$/, '');
+    const root = await fetch(origin + '/');
+    const rootHtml = await root.text();
+    const oldAlias = await fetch(origin + '/old');
+    const oldAliasHtml = await oldAlias.text();
+    const oldFile = await fetch(origin + '/index.html');
+    const oldFileHtml = await oldFile.text();
+    check('默认入口 / 出新版 v3 页面', root.status === 200 && /<title>Cadence · v3/.test(rootHtml),
+      `status=${root.status}`, {tier:'T0',inv:null,feat:'shell'});
+    check('旧版仍可从 /old 打开', oldAlias.status === 200 && /初级管理者工作台/.test(oldAliasHtml),
+      `status=${oldAlias.status}`, {tier:'T1',inv:null,feat:'shell'});
+    check('旧版静态文件 /index.html 仍可直达', oldFile.status === 200 && /初级管理者工作台/.test(oldFileHtml),
+      `status=${oldFile.status}`, {tier:'T1',inv:null,feat:'shell'});
+    /* 新版页面自己不只要「能返回 HTML」，还要能起来：未登录时探 /api/v3/state 得 401，弹登录门 */
+    await goto(origin + '/');
+    const v3gate = await waitFor("document.getElementById('v3login')", 8000);
+    check('新版入口页面能启动并弹出登录门', v3gate,
+      v3gate ? '' : `title=${await js('document.title')}`, {tier:'T0',inv:null,feat:'shell'});
+  }
+  await goto(PAGE);
   /* 失败锁定用例需要「真实账号 + 一定会被锁」。
      用一个每轮新开工号，锁就锁它，不会把演示账号锁给下一轮。 */
   const LOCKNO = '9' + String(Date.now()).slice(-6);
@@ -316,7 +352,7 @@ async function main() {
       db.close();`], { cwd: ROOT0, stdio: 'ignore' });
   }
   await js(`localStorage.clear(); sessionStorage.clear(); 'ok'`);
-  await goto(BASE);
+  await goto(PAGE);
   check('登录页出现', await js(`!!document.querySelector('#auth.show')`), {tier:'T0',inv:null,feat:'auth'});
   check('登录页不展示任何工号名单',
     !/1012|1002|张启明|李明/.test(await txt('#authBody')), {tier:'T0',inv:null,feat:'auth'});
@@ -466,7 +502,7 @@ async function main() {
         return st ? !!st.done : (t.status==='done')})()`);
     }
     check('勾选落库（服务端 stages.done=true）', dbDone === true, `${target.name}#${target.idx} → db=${dbDone}`, {tier:'T0',inv:null,feat:'routine'});
-    await goto(BASE);
+    await goto(PAGE);
     await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
     await sleep(400);
     const reopen = await js(`(function(){openTaskPage('${target.id}');
@@ -519,7 +555,16 @@ async function main() {
   /* 以前一格硬截 4 条，剩下的只写个 +N。常规任务没有优先级，排序天然靠后，
      于是「同一天活一多，常规那条在日历上不见了」——而 +N 本身也不是个能点开的东西。
      这里拿 5 条新任务把格子占满，钉住「一条都不许吞」。 */
-  const PACKDAY = '2026-12-18';
+  /* 日期不能写死：示例数据里的「今天+N 天」会随日历推移撞上固定日期，格子一挤就折叠
+     （issues #7 同一类）。先在页面里挑一个条目 ≤2 的工作日，再把 5 条挤进去。 */
+  const PACKDAY = (await js(`(function(){
+    let d=TODAY;
+    for(let i=0;i<180;i++,d=addDays(d,1)){
+      if(!isWorkday(d)) continue;
+      if(occOn(d).length<=2) return d;
+    }
+    return '';
+  })()`)) || '2026-12-18';
   const packed = await js(`(async()=>{
     for(let i=1;i<=5;i++){
       await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -557,7 +602,7 @@ async function main() {
     body:JSON.stringify({me:'1012',tasks:[{id:'t_e2e_focus',ownerNo:'1012',assigneeNo:'1012',
       type:'temp',title:'E2E定位试验',start:'${FCUS}',end:'${FCUS}',status:'todo'}]})});
     return 'ok'; })()`);
-  await goto(BASE);
+  await goto(PAGE);
   await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
   await js(`(function(){
     view='calendar'; calCursor=monthStart('${FCUS}');
@@ -592,7 +637,7 @@ async function main() {
   await js(`(async()=>{ await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({me:'1012',del:{tasks:['t_e2e_focus']}})});
     return 'ok'; })()`);
-  await goto(BASE);
+  await goto(PAGE);
   await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
 
   const spDetail = await js(`(function(){openTaskPage('${stageCal.id}');
@@ -744,7 +789,7 @@ async function main() {
   check('阶段区间夹具：跨年五段、段间留空档（11-06 与 11-09 之间空两天）能存',
     !(ivMk.errors || []).length && ivCount() === 5, JSON.stringify(ivMk), {tier:'T1',inv:null,feat:'special'});
 
-  await goto(BASE); await sleep(1000);
+  await goto(PAGE); await sleep(1000);
   await js(`(function(){openTaskPage('${IV}');return 1})()`);
   await sleep(600);
   const ivAdd = async (name, s, e) => {
@@ -1196,7 +1241,7 @@ async function main() {
     timeUi.text === '09:30' && timeUi.rowH <= 33, JSON.stringify(timeUi), {tier:'T1',inv:null,feat:'shell'});
 
   /* 刷新后「上次选择」必须失效，回到今天 */
-  await goto(BASE);
+  await goto(PAGE);
   await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
   const fresh = await js(`(function(){const d=document.querySelector('#qDate'), l=document.querySelector('#qDateLabel');
     return {date:d?d.value:null, today:TODAY, label:l?l.textContent:null}})()`);
@@ -1291,7 +1336,7 @@ async function main() {
   check('空态下可新建常规规则', ruleInUi && ruleInDb.rule && ruleInDb.inst > 0,
     ruleDiag || `界面=${ruleInUi} 库=${JSON.stringify(ruleInDb)}`, {tier:'T1',inv:null,feat:'shell'});
 
-  await goto(BASE);
+  await goto(PAGE);
   await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
   await sleep(400);
   const persistedTask = await js(`(function(){return document.body.innerText.includes('自检临时任务')})()`);
@@ -1498,7 +1543,7 @@ async function main() {
     `停用前 ${beforeStop.n} 条（其中未来 ${beforeStop.future}）→ 应留 ${beforeStop.kept}，实际 ${JSON.stringify(afterStop)}`, {tier:'T1',inv:null,feat:'routine'});
 
   if (beforeStop.id) {
-    await goto(BASE);
+    await goto(PAGE);
     await waitFor(`typeof S!=='undefined' && S && S.me && S.me.no`, 8000);
     await sleep(400); await nav('routine');
     await js(`(()=>{const b=document.querySelector('[data-act=rtab][data-tab=day]');if(b)b.click();return 'ok'})()`);
@@ -1552,7 +1597,7 @@ async function main() {
   check('点「知道了」关闭弹窗', !(await js(`!!document.querySelector('.cv-overlay')`)), {tier:'T1',inv:null,feat:'version'});
 
   await js(`localStorage.setItem('cadence_seen_version','0.0.9');'ok'`);
-  await goto(BASE);
+  await goto(PAGE);
   const autoOpen = await waitFor(`document.querySelector('.cv-overlay')`, 8000);
   const autoTitle = await js(`(function(){const o=document.querySelector('.cv-overlay');
     return o ? o.innerText.replace(/\\s+/g,' ').slice(0,120) : ''})()`);
@@ -1563,7 +1608,7 @@ async function main() {
   const seen = await js(`localStorage.getItem('cadence_seen_version')`);
   check('看过之后写回当前版本', seen === meta.semver, String(seen), {tier:'T1',inv:null,feat:'version'});
 
-  await goto(BASE); await sleep(1500);
+  await goto(PAGE); await sleep(1500);
   check('同一版本不再打扰', !(await js(`!!document.querySelector('.cv-overlay')`)), {tier:'T1',inv:null,feat:'version'});
   } /* end T1-only */
 
@@ -1605,7 +1650,7 @@ async function main() {
     { id: SRC, ownerNo: '1012', assigneeNo: '1002', type: 'assign', title: 'E2E派活：季度复盘',
       start: '2026-11-03', end: '2026-11-06', status: 'todo', intakeStatus: 'accepted' }
   ] });
-  await goto(BASE); await sleep(1200);
+  await goto(PAGE); await sleep(1200);
   await nav('assign'); await sleep(400);
 
   const carry = await js(`(function(){const el=document.querySelector('.carry');
@@ -3323,6 +3368,10 @@ async function main() {
 
     await js(`document.querySelector('.td-head [data-act="close"]').click();'ok'`); await sleep(300);
     await nav('calendar'); await sleep(700);
+    /* 夹具日期是固定的 2026-11-24；日历默认落在今天所在月，先把光标挪到那个月再数，
+       否则过了 11 月这条断言就必然 0——红的是日期，不是功能。 */
+    await js(`(function(){ calCursor=monthStart('2026-11-24'); render(); return 1 })()`);
+    await sleep(600);
     const cal = await js(`(function(){const names=[...document.querySelectorAll('.chip.cal .lbl')].map(x=>x.textContent);
       return {sub:names.filter(t=>t.includes('子任务A')).length, parent:names.filter(t=>t.includes('阶段一')).length};})()`);
     check('日历上出的是子任务名，父阶段不再单独出一条',
@@ -3357,7 +3406,7 @@ async function main() {
     check('子任务派出去后由接收人完成，父阶段跟着派生（父方自己勾不动）',
       accTree.ok === true && treeChildRow.intake_status === 'accepted',
       JSON.stringify({ acc: accTree, intake: treeChildRow.intake_status }), {tier:'T1',inv:null,feat:'special'});
-    await goto(BASE); await sleep(1200); /* 接口勾的，页面得重新拉一次状态 */
+    await goto(PAGE); await sleep(1200); /* 接口勾的，页面得重新拉一次状态 */
     await js(`openTaskPage('${tree.id}');'ok'`); await sleep(700);
     const prog = await js(`(function(){const b=document.querySelectorAll('#view .td-kpis b');
       return {prog:b[0]?b[0].innerText:'',cnt:b[1]?b[1].innerText:''}})()`);
@@ -4162,10 +4211,12 @@ async function main() {
 
     const sess = await adminApi('/api/admin/sessions');
     const sessRows = (sess.json || {}).list || [];
+    /* 005822 是旧版「超管工号」，如今已是花名册里的真实员工——拿它当「不是员工」的判据会随数据变红。
+       这条要守的是「admin 是独立账号、不混进花名册」：admin 那行必须显示系统管理员。 */
+    const adminRow = sessRows.find(x => x.no === 'admin');
     check('会话与设备：能看到 admin 自己的会话，且没有把 admin 当成员工',
-      (sess.json || {}).ok === true && sessRows.some(x => x.no === 'admin')
-        && !sessRows.some(x => x.no === '005822'),
-      `${sessRows.length} 条`, {tier:'T1',inv:null,feat:'auth'});
+      (sess.json || {}).ok === true && !!adminRow && adminRow.name === '系统管理员',
+      `${sessRows.length} 条 / admin=${adminRow ? adminRow.name : '缺'}`, {tier:'T1',inv:null,feat:'auth'});
   }
 
   /* 临时工号用完删掉，别留在测试库花名册里 */
@@ -4195,7 +4246,7 @@ async function main() {
   };
   const probe401 = (e) => {
     const en = e.params?.entry || {};
-    return /\/api\/state$/.test(en.url || '') && /401/.test(en.text || '');
+    return /\/(api\/state|api\/v3\/state)$/.test(en.url || '') && /401/.test(en.text || '');
   };
   const errs = cdp.events.filter((e) => {
     if (e.method === 'Runtime.exceptionThrown') return true;

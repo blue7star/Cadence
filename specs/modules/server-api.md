@@ -13,6 +13,7 @@ paths: server.js
   - 时间范围（0.16.0）：`from`/`to` 可单独或同时给，空 = 全部；无阶段任务按任务起止、有阶段任务按每段起止判断**相交**，相交即整段导出（日期不裁剪）；有阶段任务只导出相交的段，任务级列只在第一条输出行（R2）——不重复、不丢行；一段都不相交整条不导；无日期任务在设了范围时不导。`from > to` 或日期格式非法返回 400。`preview=1` 返回 `{ok, rows, tasks, from, to}`，不下发 CSV。
 - `GET /api/state` 的 `stages[].child`（0.16.0）额外带 `stages`：子专项自己的阶段节点（id/pid/name/start/end/done），**不带**这些节点的 `child`，即上级最多透视一层。反例：e2e 9.9d。
 - `GET /api/state` 的任务行带只读时间戳 `doneAt`（= `task.done_at`，实际完成日期，无值 null）与 `createdAt`（= `task.created_at`）。完成统计唯一口径 = 实际完成日期；等待时长由 `createdAt` 派生。存量已完成但无 `done_at` 的行暴露 null，不编日期。反例：e2e「state 只读时间戳」节。
+- 静态入口（0.17.2）：`/` 与 `/v3` 出 `public/v3.html`（新版默认）；`/old` 与 `/index.html` 出旧版 `public/index.html`。其余静态文件按路径直出，越界 403、缺失 404。反例：e2e「默认入口 / 出新版 v3 页面」「旧版仍可从 /old 打开」。
 
 ## 不变量
 - **身份只来自会话**：所有接口先过 `sid` cookie 的会话门，`me` 与会话不符 403、无会话 401；不接受「按请求里的 me 当身份」。导出因此没有「导别人」的口子。
@@ -68,3 +69,4 @@ paths: server.js
 | TASK-20261118-flatten-dispatch-mirror | 见 git | — | 0.16.1：`dispatch{topStageId\|topIndex}` 落点改为一阶阶段本身，不再补同名同起止的二级节点（INV-7）；`undispatch` 撤一级段只删子专项（INV-6 重写）；叶子定义改为 `stageLeaves`（无更细阶段即叶子），状态汇总、勾选与撤回都按新叶子算；`migrateFlattenDispatch` 幂等迁移老 `auto` 段 |
 | TASK-20261119-manager-cognition-loop | 见 git | — | 批1：`stateFor` 任务行新增只读 `doneAt`/`createdAt`（完成统计唯一口径=实际完成日期；等待时长派生依据）；写侧不变——sync 夹带不落库，存量无 `done_at` 暴露 null 不编日期 |
 | TASK-20261207-v3-beta | 见 git | — | v3 适配层：新增 `/api/v3/state` 与 `/api/v3/sync`，复用 `stateFor/upsertTask/applySync`；只写 `owner_no=我` 的任务，`meta.rev` 冲突 409；`/v3` 静态映射与旧版 `/` 并存 |
+| TASK-20261207-default-v3 | 见 git | — | 0.17.2：静态入口换默认——`/` 与 `/v3` 出 v3 页面，旧版退到 `/old` 与 `/index.html`；接口语义、登录与数据不动 |

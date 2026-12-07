@@ -388,6 +388,31 @@ async function main() {
   const meName = (await txt('#meName')).trim();
   check('工号+密码登录', meName === '王磊', '当前=' + meName, {tier:'T0',inv:null,feat:'auth'});
 
+  /* 0.17.3：日历从「我的工作」拎出来独立成页——导航有入口，点进去就是整月日历，不再藏在列表/日历开关里。
+     这段借用刚拿到的 1012 会话直接开 v3，断言完再回旧版接着跑。 */
+  {
+    const origin = BASE.replace(/\/+$/, '');
+    await goto(origin + '/');
+    const calNav = await waitFor(`document.querySelector('.nav-item[data-v="cal"]')`, 8000);
+    check('v3 导航有独立「日历」入口', calNav,
+      calNav ? '' : `title=${await js('document.title')}`, {tier:'T0',inv:null,feat:'cal'});
+    if (calNav) {
+      await js(`document.querySelector('.nav-item[data-v="cal"]').click(); 'ok'`);
+      const calPage = await waitFor(`document.querySelector('#view .cal')`, 5000);
+      const calTitle = (await js(`(document.querySelector('#pageTitle')||{}).textContent`)) || '';
+      check('日历是独立页：标题为日历且直接铺出月历', calPage && calTitle === '日历',
+        `title=${calTitle}`, {tier:'T0',inv:null,feat:'cal'});
+      await shot('v3-calendar-page');
+      await js(`document.querySelector('.nav-item[data-v="mine"]').click(); 'ok'`);
+      const mineClean = await waitFor(`document.querySelector('#view .tbl') || document.querySelector('#view .empty')`, 5000)
+        && !(await js(`!!document.querySelector('#view [data-act="vt"]')`)) && !(await js(`!!document.querySelector('#view .cal')`));
+      check('我的工作只留列表，不再有列表/日历开关', mineClean,
+        mineClean ? '' : '仍能找到日历开关或月历', {tier:'T1',inv:null,feat:'cal'});
+    }
+    await goto(PAGE);
+    if (await js(`!!document.querySelector('#auth.show')`)) await asUser('1012');
+  }
+
   /* ---------- 2 七个页面 ---------- */
   for (const v of ['today', 'assign', 'routine', 'special', 'intake', 'calendar', 'settings']) {
     const title = await nav(v);
@@ -533,7 +558,10 @@ async function main() {
     /* 正文和角标分开取：正文写的是「哪一段」，角标写的是「哪件事」 */
     return {id:hit.t.id, parent:hit.t.title, stage:hit.st.name,
       chips:[...cell.querySelectorAll('.chip.cal')].map(e=>((e.querySelector('.lbl')||e).textContent)),
-      pars:[...cell.querySelectorAll('.chip.cal .par')].map(e=>e.textContent.replace(/^↳\\s*/,''))};
+      pars:[...cell.querySelectorAll('.chip.cal .par')].map(e=>e.textContent.replace(/^↳\\s*/,'')),
+      diag:{n:dates.length,dup:dates.filter((d,i)=>dates.indexOf(d)!==i),view:(cell.closest('#view')||{}).id||'',
+        cls:cell.className,text:cell.innerText.slice(0,240),f:JSON.stringify(S.f),mon:S.mon,
+        wd:S.cfg&&S.cfg.mineWorkday}};
   })()`);
   await sleep(600);
   const dayRows = await js(`(function(){return [...document.querySelectorAll('#view .tlist .trow')]
@@ -541,7 +569,7 @@ async function main() {
   check('日历格子显示阶段名（子任务），不再用父任务名占位',
     !stageCal.err && stageCal.chips.some(x => x.includes(stageCal.stage)) &&
     !stageCal.chips.some(x => x.includes(stageCal.parent)),
-    JSON.stringify({ stage: stageCal.stage, chips: stageCal.chips, parent: stageCal.parent }), {tier:'T1',inv:null,feat:'calendar'});
+    JSON.stringify({ stage: stageCal.stage, chips: stageCal.chips, parent: stageCal.parent, diag: stageCal.diag }), {tier:'T1',inv:null,feat:'calendar'});
   /* 「这段是哪件事里的」不能靠猜：正文放阶段名，大任务名退到下面的小角标里 */
   check('阶段条目的下方挂小角标，写明所属大任务',
     !stageCal.err && stageCal.pars.length >= 1 && stageCal.pars.some(p => p.includes(stageCal.parent.slice(0, 6))),

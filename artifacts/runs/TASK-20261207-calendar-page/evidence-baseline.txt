@@ -1,0 +1,7 @@
+baseline: 2026-12-07
+base_revision: 8c5c603
+node --check v3 page inline script: 由 verify 语法项覆盖（public/v3.html 不在 --check 列表，走浏览器冒烟）
+当前 v3 导航: 今日 / 我的工作 / 部门 / 管理（NAV 3+1）
+日历位置: 我的工作页内的「列表 / 日历」开关（S.vt.mine），不是独立路由
+旧版: 日历早已是独立页（data-view=calendar），本次不动
+线上版本: 0.17.2（/ -> v3）

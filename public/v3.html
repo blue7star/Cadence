@@ -1486,10 +1486,10 @@ function renderMine(){
  if(ro)h+='<div class="newass" style="display:flex;align-items:center;gap:8px">👁 你在看 <b>'+esc(U(S.ro).n)+'</b> 的任务 · <b>只读</b>（不能勾、不能改状态、不能派）<div class="spacer"></div><button class="btn sm" data-act="ro-exit">返回我的</button></div>';
  h+='<div class="sumline">'+'<span>在办 <b>'+st.act+'</b></span>'+'<span>逾期 <b'+(st.over?' style="color:#dc2626"':'')+'>'+st.over+'</b></span>'+'<span>本月完成 <b>'+st.month+'</b></span>'+'<span>达成率 <b>'+st.rate+'%</b></span>'+'<span>周期系列 <b>'+st.series+'</b></span>'+'<span>专项 <b>'+st.spec+'</b> 件</span></div>';
  h+='<div class="card">';
- h+=fbar({seg:'<div class="seg"><button class="'+(S.vt.mine==='list'?'on':'')+'" data-act="vt" data-v="list">列表</button><button class="'+(S.vt.mine==='cal'?'on':'')+'" data-act="vt" data-v="cal">日历</button></div>',
+ h+=fbar({seg:'',
    who:ro?[]:Object.values(S.users).filter(u=>u.no===S.me).concat(Object.values(S.users).filter(u=>u.dept===me().dept&&u.no!==S.me)),
    pub:true,scope:true,count:(ro?esc(U(S.ro).n)+' 名下 ':'与我有关 ')+all.length+' 件 · 当前 '+shown.length+' 件'});
- if(S.vt.mine==='list'){
+ {
   h+='<div class="seg" style="margin:-2px 0 10px">'+[['time','按时间'],['shape','按形状'],['cat','按分类'],['st','按状态']].map(x=>'<button class="'+(S.mineGroup===x[0]?'on':'')+'" data-act="mg" data-v="'+x[0]+'">'+x[1]+'</button>').join('')
    +(S.mineGroup==='shape'?'<span class="mini" style="margin-left:8px">周期看做到第几期，专项看卡在哪一段</span>':'')+'</div>';
   const act=shown.filter(t=>t.st!=='done'),done=shown.filter(t=>t.st==='done');
@@ -1516,10 +1516,20 @@ function renderMine(){
   }
   if(!act.length)h+='<div class="empty">没有进行中的任务</div>';
   if(done.length)h+='<div class="fold" data-act="fold-done">已完成 '+done.length+' 件'+(S.doneOpen?' · 收起 ▴':' · 展开 ▾')+'</div>'+(S.doneOpen?T_(done.map(t=>lrow(t))):'');
- }else{
- /* 日历本身就是操作台：格子右上＋建任务，条目左侧✓直接改状态 */
-  h+=calHtml(shown,{workdayOnly:S.cfg.mineWorkday});
  }
+ h+='</div>';
+ $('#view').innerHTML=h;
+}
+/* ================= 视图：日历（0.17.3 从「我的工作」拎出来独立成页） =================
+   和「我的工作」吃同一份 mineList + 同一排筛选：列表管形状与状态，日历管日期与当天安排。
+   两处看到的是同一批任务，只是铺法不同，不存在第二套口径。 */
+function renderCal(){
+ const all=mineList(),shown=applyFilter(all);
+ let h='<div class="card">';
+ h+=fbar({seg:'',
+   who:Object.values(S.users).filter(u=>u.no===S.me).concat(Object.values(S.users).filter(u=>u.dept===me().dept&&u.no!==S.me)),
+   pub:true,scope:true,count:'与我有关 '+all.length+' 件 · 当前 '+shown.length+' 件'});
+ h+=calHtml(shown,{workdayOnly:S.cfg.mineWorkday});
  h+='</div>';
  $('#view').innerHTML=h;
 }
@@ -1583,7 +1593,7 @@ function calHtml(list,opt){
  const dayT=dayE;
  h+='<div class="card-h" style="margin-top:12px"><h2>'+S.selDay.slice(5)+' 的清单</h2><span class="hint">'+(dayT.length?dayT.length+' 条':'空')+' · 点前面的圆点＝改状态（待开展 / 进行中 / 暂缓 / 已完成；常规任务选完成会自动排下期）· 点标题开抽屉看全貌</span>'
  +'<div class="spacer"></div><button class="btn sm" data-act="cal-add" data-d="'+S.selDay+'">＋ 这天建一条</button></div><div class="tlist">'+(dayE.map(e=>e.u?urow(e):trow(e.t)).join('')||'<div class="empty">这天没有安排 · 点右上「＋ 这天建一条」直接建</div>')+'</div>';
- h+='<div class="cal-legend"><span class="mini">条目左边框＝展示标签（由「挂在哪 / 拆法 / 节奏」推出来，数据里不存这个字段）：</span><span><i class="chip dept" style="padding:1px 5px">临时</i>临时任务·不重复</span><span><i class="chip routine" style="padding:1px 5px">常规</i>节奏=周期（记在哪本账都算）</span><span><i class="chip special" style="padding:1px 5px">专项</i>拆成了阶段</span><span><i class="chip assign" style="padding:1px 5px">协作</i>指派/转交</span><span><i class="chip temp" style="padding:1px 5px">临时</i>我的事项</span><span class="mini">格子右上「＋」＝在这天建一条 · 条目左侧圆点＝点开改状态</span><span class="mini">'+(opt.workdayOnly?'「我的工作」按工作日口径（周末不显示）；部门日历周末照常。':'「'+curDept()+'」周末照常显示（部门口径）。')+'</span></div>';
+ h+='<div class="cal-legend"><span class="mini">条目左边框＝展示标签（由「挂在哪 / 拆法 / 节奏」推出来，数据里不存这个字段）：</span><span><i class="chip dept" style="padding:1px 5px">临时</i>临时任务·不重复</span><span><i class="chip routine" style="padding:1px 5px">常规</i>节奏=周期（记在哪本账都算）</span><span><i class="chip special" style="padding:1px 5px">专项</i>拆成了阶段</span><span><i class="chip assign" style="padding:1px 5px">协作</i>指派/转交</span><span><i class="chip temp" style="padding:1px 5px">临时</i>我的事项</span><span class="mini">格子右上「＋」＝在这天建一条 · 条目左侧圆点＝点开改状态</span><span class="mini">'+(opt.workdayOnly?'「日历」按工作日口径（周末不显示）；部门范围周末照常。':'「'+curDept()+'」周末照常显示（部门口径）。')+'</span></div>';
  return h;
 }
 /* ================= 视图：部门 ================= */
@@ -2351,7 +2361,7 @@ function nextRec(t){
  return nid;
 }
 /* ================= 路由与渲染 ================= */
-const NAV=[['home','◉','今日'],['mine','▦','我的工作'],['dept','▥','部门'],['admin','⚙','管理']];
+const NAV=[['home','◉','今日'],['mine','▤','我的工作'],['cal','▦','日历'],['dept','▥','部门'],['admin','⚙','管理']];
 function render(){hydrate();
  const dec=S.tasks.filter(t=>t.ass==='offered'&&t.owner===S.me).length;
  const newn=S.tasks.filter(t=>collabOf(t)==='assign'&&t.owner===S.me&&t.seen===false).length;
@@ -2359,23 +2369,23 @@ function render(){hydrate();
  const td=myTodos().filter(x=>!x.done&&x.d&&dayDiff(x.d)>0).length;
  const badge=dec+newn+over+td;
  const ni=(v)=>{const on=S.view===v[0];return '<div class="nav-item'+(on?' active':'')+'" data-act="nav" data-v="'+v[0]+'"><span class="ic">'+v[1]+'</span>'+v[2]+(v[0]==='home'&&badge?'<span class="badge">'+badge+'</span>':'')+'</div>'};
- $('#nav').innerHTML='<div class="nav-group">工作</div>'+NAV.slice(0,3).map(ni).join('')+'<div class="nav-group">配置</div>'+ni(NAV[3]);
- $('#pageTitle').textContent={home:'今日',mine:'我的工作',dept:'部门 · '+curDept(),admin:'管理'}[S.view];
- $('#pageSub').textContent={home:'范围 = '+RNG_NAME[curRng()]+' · 一套视图，四档范围（只显示你切得到的档）',mine:'与我有关的全部任务 · 列表和日历是同一份筛选的两种视图',dept:'部门有哪些事 · 谁在办 · 卡在哪',admin:'部门与成员 · 汇报线 · 分类树 · 导入 · 口径'}[S.view];
+ $('#nav').innerHTML='<div class="nav-group">工作</div>'+NAV.slice(0,4).map(ni).join('')+'<div class="nav-group">配置</div>'+ni(NAV[4]);
+ $('#pageTitle').textContent={home:'今日',mine:'我的工作',cal:'日历',dept:'部门 · '+curDept(),admin:'管理'}[S.view];
+ $('#pageSub').textContent={home:'范围 = '+RNG_NAME[curRng()]+' · 一套视图，四档范围（只显示你切得到的档）',mine:'与我有关的全部任务 · 按时间、形状、分类或状态成组',cal:'与我有关的全部任务 · 按天铺开，格子就是操作台',dept:'部门有哪些事 · 谁在办 · 卡在哪',admin:'部门与成员 · 汇报线 · 分类树 · 导入 · 口径'}[S.view];
  $('#avaBtn').textContent=me().n[0];
  const u=me();$('#sideUser').innerHTML='<div class="ava">'+u.n[0]+'</div><div><b>'+esc(u.n)+'</b><small>'+roleName(u.no)+' · '+esc(u.dept)+'</small></div>';
  const dd=new Date();$('#dayPill').textContent=(dd.getMonth()+1)+'月'+dd.getDate()+'日 周'+WEEKS[dd.getDay()];
  if(deptsOk()===false)S.scope.dept=myDepts()[0]||'行政';
- if(S.view==='home')renderHome();else if(S.view==='mine')renderMine();else if(S.view==='dept')renderDept();else renderAdmin();
+ if(S.view==='home')renderHome();else if(S.view==='mine')renderMine();else if(S.view==='cal')renderCal();else if(S.view==='dept')renderDept();else renderAdmin();
  mountStPop();
- save();
+ if(!V3ON)save(); /* 真库模式只在明确编辑时 save()；渲染本身不回写，避免「看一眼就改数据」 */
 }
 function deptsOk(){const d=myDepts();return d.length===0?true:d.indexOf(S.scope.dept)>=0}
 function menuHtml(){
  const u=me();
  return '<div class="mh"><b>'+u.n+'</b>'+roleName(u.no)+' · '+u.dept+'（'+u.no+'）<br>当前范围：'+RNG_NAME[curRng()]+' · 可切 '+scopesOf().map(k=>RNG_NAME[k]).join(' / ')+'</div>'
  +'<label class="mini">切换身份（原型演示用）</label><select data-act="who">'+Object.values(S.users).map(x=>'<option value="'+x.no+'"'+(x.no===S.me?' selected':'')+'>'+x.n+' · '+x.dept+(x.role==='lead'?'（主管）':x.role==='admin'?'（admin）':hasReports(x.no)?'（组长）':'')+'</option>').join('')+'</select>'
- +'<label class="mini">默认落地页</label><select data-act="home"><option value="home"'+(u.home==='home'?' selected':'')+'>今日（默认）</option><option value="mine"'+(u.home==='mine'?' selected':'')+'>我的工作</option><option value="dept"'+(u.home==='dept'?' selected':'')+'>部门</option><option value="admin"'+(u.home==='admin'?' selected':'')+'>管理</option></select>'
+ +'<label class="mini">默认落地页</label><select data-act="home"><option value="home"'+(u.home==='home'?' selected':'')+'>今日（默认）</option><option value="mine"'+(u.home==='mine'?' selected':'')+'>我的工作</option><option value="cal"'+(u.home==='cal'?' selected':'')+'>日历</option><option value="dept"'+(u.home==='dept'?' selected':'')+'>部门</option><option value="admin"'+(u.home==='admin'?' selected':'')+'>管理</option></select>'
  +'<button data-act="go-admin">打开管理页</button>'
  +'<button data-act="go-report">写工作报告</button>'
  +'<button class="danger" data-act="reset">重置演示数据</button>';
@@ -2389,7 +2399,7 @@ document.addEventListener('click',e=>{
  if(S.stPop&&a!=='cal-st'&&a!=='cal-st-set')S.stPop='';
  if(a==='menu'){const m=$('#menu');m.classList.toggle('show');m.innerHTML=m.classList.contains('show')?menuHtml():'';return}
  if(!el.closest('.menu')&&a!=='who'&&a!=='home')$('#menu').classList.remove('show');
- if(a==='nav'){S.view=v;render();return}
+ if(a==='nav'){if(v!=='mine')S.ro='';S.view=v;render();return}
  if(a==='open')return openTask(id);
  if(a==='cat-edit'){const b=el.closest('.td2-cat'),p2=b.querySelector('.catpop');if(p2)p2.style.display=(p2.style.display==='flex'?'none':'flex');return}
   if(a==='close-drawer'){$('#drawerWrap').classList.remove('show');S.selTask='';return render()}

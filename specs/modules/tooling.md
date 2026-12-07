@@ -48,3 +48,4 @@ paths: _dev/, import-emp.js, .agents/gates/, .agents/templates/, .agents/scripts
 | TASK-20261207-v3-beta | 见 git | — | 新增 `tools/import-admin.js`（行政 CSV 导入、花名册校验、`--dry`）；v3verify/probe_login 冒烟；`v3.html` 构建脚本补姓名脱敏 |
 | TASK-20261207-default-v3 | 见 git | — | e2e 页面入口改指 `/index.html`（接口基址仍 `BASE`），新增默认入口 4 条断言（`/`→v3、`/old` 与 `/index.html`→旧版、v3 登录门能启动）；401 探活过滤扩到 `/api/v3/state`；浏览器路径支持 `CADENCE_CHROME` 与常见安装路径回退（换机器可跑） |
 | TASK-20261207-calendar-page | 见 git | — | e2e 新增 v3 日历独立页 3 条断言（导航有 `data-v="cal"`、点开标题为「日历」且铺出月历、我的工作不再有列表/日历开关），复用 1012 会话，断言后回旧版继续 |
+| TASK-20261207-m6-portable-snapshot | 见 git | — | M6 历史快照可移植：`candidate_snapshot_path` 是旧机器绝对路径时，按 `artifacts/` 之后相对位置回退；摘要先核原字节，再核 LF↔CRLF 换行尾变体（注明 `after CRLF normalization`），其他差异仍红 |

@@ -1,0 +1,6 @@
+baseline: 2026-12-07
+base_revision: 8c5c603
+现状: python .agents/gates/gate.py --ci --repo . -> M6 BLOCKED，snapshot missing: D:\ai_project\ai_work\Cadence\artifacts\runs\TASK-20261109-subtask-upstream\candidate-snapshot.bin
+事实: 同一快照在当前仓库 artifacts\runs\TASK-20261109-subtask-upstream\candidate-snapshot.bin 存在（52272 字节，sha256 13e68ce1b90cb1f0d1614cd8c3f5f69b844db897e82edbf4bb3219102aed85b7）
+第二条: TASK-20261119-manager-cognition-loop 的快照原件是 CRLF 文本，git 归一化为 LF 后 sha256 190bfbc2...，事件记录的是 CRLF 版本 68f9a536...
+根因: check_m6 用 target = repo / snapshot；绝对路径直接落到旧机器；且只核原字节，不认换行尾

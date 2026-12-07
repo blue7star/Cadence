@@ -44,3 +44,4 @@ paths: version.js
 | TASK-20261119-test-system-v2 | 见 git | — | 0.17.1：测试体系 v2（纯工程工具链改动，用户可见行为不变，按 INV-4 修复/增强档 bump Z）；`version.js --write` 由提交前统一重生成 CHANGELOG |
 | TASK-20261207-default-v3 | 见 git | — | 0.17.2：默认入口切到 v3（用户可见的口径变更，bump Z）；CHANGELOG 同步 |
 | TASK-20261207-calendar-page | 见 git | — | 0.17.3：日历从「我的工作」独立成页（用户可见的导航变化，bump Z）；CHANGELOG 同步 |
+| TASK-20261207-m6-portable-snapshot | 见 git | — | 0.17.4：门禁 M6 历史快照路径与换行尾复核（纯工程工具链修复，用户可见行为不变，bump Z）；CHANGELOG 同步 |

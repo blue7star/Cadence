@@ -999,6 +999,7 @@ def check_m6(repo: Path) -> tuple[bool | None, str]:
         return None, "NOT_RUN: no sealed candidate in event stream"
     seen: dict[str, str] = {}
     verified = 0
+    normalized = 0
     for event in bound:
         task_id = event.get("task", "")
         digest = event.get("candidate_digest")
@@ -1014,11 +1015,34 @@ def check_m6(repo: Path) -> tuple[bool | None, str]:
             return False, f"sealed candidate without snapshot path: {task_id}"
         target = repo / snapshot
         if not target.is_file():
+            # 事件可能记着另一台机器的绝对路径（如 D:\ai_project\ai_work\Cadence\...）。
+            # artifacts/ 之后的部分是仓库内相对位置，按它回退；历史事件不改写。
+            norm = str(snapshot).replace("\\", "/")
+            idx = norm.find("artifacts/")
+            if idx >= 0:
+                target = repo / norm[idx:]
+        if not target.is_file():
             return False, f"snapshot missing: {snapshot}"
-        if sha256_file(target) != digest:
+        actual = sha256_file(target)
+        if actual != digest:
+            # 历史快照是 Windows 上生成的 CRLF 文本，git 归一化成 LF 后字节摘要会变。
+            # 只在「同一内容换行尾」这一种变体上复核，不做更宽的内容归一化。
+            data = target.read_bytes()
+            lf = data.replace(b"\r\n", b"\n")
+            variants = {
+                hashlib.sha256(lf).hexdigest(),
+                hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest(),
+            }
+            if digest in variants:
+                verified += 1
+                normalized += 1
+                continue
             return False, f"snapshot bytes != recorded digest: {snapshot}"
         verified += 1
-    return True, f"{verified} snapshots verified"
+    note = f"{verified} snapshots verified"
+    if normalized:
+        note += f" ({normalized} after CRLF normalization)"
+    return True, note
 
 
 SUITE_NA_REASON = (

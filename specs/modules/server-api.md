@@ -1,6 +1,6 @@
 # MOD-server-api · 同步、动作接口与可见性
 
-paths: server.js
+paths: server.js, v3.js
 
 ## 职责
 `/api/sync` 增量提交、七个动作接口（accept/dispatch/undispatch/join/toggle/due/notice-seen）的各自判权，以及 `stateFor()` 可见范围。
@@ -14,6 +14,7 @@ paths: server.js
 - `GET /api/state` 的 `stages[].child`（0.16.0）额外带 `stages`：子专项自己的阶段节点（id/pid/name/start/end/done），**不带**这些节点的 `child`，即上级最多透视一层。反例：e2e 9.9d。
 - `GET /api/state` 的任务行带只读时间戳 `doneAt`（= `task.done_at`，实际完成日期，无值 null）与 `createdAt`（= `task.created_at`）。完成统计唯一口径 = 实际完成日期；等待时长由 `createdAt` 派生。存量已完成但无 `done_at` 的行暴露 null，不编日期。反例：e2e「state 只读时间戳」节。
 - 静态入口（0.17.2）：`/` 与 `/v3` 出 `public/v3.html`（新版默认）；`/old` 与 `/index.html` 出旧版 `public/index.html`。其余静态文件按路径直出，越界 403、缺失 404。反例：e2e「默认入口 / 出新版 v3 页面」「旧版仍可从 /old 打开」。
+- v3 分类树（0.17.5）：`/api/v3/state` 返回本部门可见的 `cats[]`（每项带 `own/by/sort`）与 `deptCat[dept]`；`/api/v3/sync` 接收 `cats[]`，只 upsert `owner_no=我` 的节点，只删除「我名下、本次未提交、未被 task/rule 引用」的节点。同部门别人的树只读可见、可选用，不能被一次 sync 改写或删除。反例：e2e「v3 分类树只写自己那棵」。
 
 ## 不变量
 - **身份只来自会话**：所有接口先过 `sid` cookie 的会话门，`me` 与会话不符 403、无会话 401；不接受「按请求里的 me 当身份」。导出因此没有「导别人」的口子。
@@ -32,6 +33,7 @@ paths: server.js
 - `INV-5 一级阶段行的整段派发只允许落在「未完成、未拆过的一级阶段」上，且落点就是这一级段`。拒绝点：`dispatchTask` 的 `topStageId/topIndex` 分支，逐条给可读原因——非 `owner_no`（只有承接人能派）、`taskDepth+1 > 3`（三层封顶同一句）、找不到阶段、目标 `pid` 非空（「这个入口只给一级阶段用」）、该一级阶段已完成、该一级阶段已有子阶段或已有子专项（「已经拆成子任务」）、`who` 为空、目标人不在花名册或未登录、任务类型不是 `assign/special`。子专项的 `parent_stage_id` 直接写一级段 id，阶段 JSON 不新增节点，一级阶段不存 `who`。反例：e2e 9.9b 六条直调拒收 + 第三级 `topStageId` 拒收。
 - `INV-6 整段派一人的撤回必须可回到「谁做」`：`undispatch` 删掉 pending 子专项后，一级段本身原样保留（不删阶段、不写 `who`），一级行重新出现「谁做」；没有子专项后该段也回到可勾选状态。拒绝点：非 owner / 该段没有 pending 子专项 / 已接收。反例：e2e 9.9b「撤回后阶段仍是三行、再派同一人/换人、旧 id 被拒」。
 - `INV-7 一级段不生成同名替身段`：`dispatch{topStageId}` 不得往 `stages` 里补同名、同起止的二级节点；老数据里 0.12~0.16 留下的 `auto` 节点由启动迁移 `migrateFlattenDispatch()` 改挂并删除，迁移幂等。反例：e2e 9.9d 页面反向断言「没有同名重复阶段行」+ 9.9b「阶段数派发前后不变」。
+- `INV-8 分类树写入只认树主人`：`/api/v3/sync` 对 `cats[]` 只能 upsert `owner_no=我` 的节点；父节点必须是我的或本次同批提交的我的节点；删除只删我名下、未被 task/rule 引用的节点。同部门别人的树可以读、可以选，但不能借 sync 改名、改父或删除。反例：e2e「v3 分类树只写自己那棵」。
 - **接收 = 所有权转移**（`owner_no` 变承接人、`type` 变 `special`），不派生副本；`publisher_no` 永不改；父引用保留。接收前不进对方日历（pending assign 本来就被 `isMineTask` 排除）。
 - **完成态只有一条上行通道，且只有一份真相**：子专项的 `status` 是唯一真相，父阶段不存 `done`；子专项 status 变化 → `syncParentFromChild` 重算父任务 status（叶子按子专项完成态计）并写 `stage_notice(kind=stage_done)`。不做反向下写，父方整段提交里的 `done` 由 `applyChildOwnership` 清空。
 - **删除只脱钩**：删父任务或父任务里的某一段 → 清空子专项的父引用并保留它；已接收的写 `kind=detached` 提醒。不级联删。
@@ -70,3 +72,4 @@ paths: server.js
 | TASK-20261119-manager-cognition-loop | 见 git | — | 批1：`stateFor` 任务行新增只读 `doneAt`/`createdAt`（完成统计唯一口径=实际完成日期；等待时长派生依据）；写侧不变——sync 夹带不落库，存量无 `done_at` 暴露 null 不编日期 |
 | TASK-20261207-v3-beta | 见 git | — | v3 适配层：新增 `/api/v3/state` 与 `/api/v3/sync`，复用 `stateFor/upsertTask/applySync`；只写 `owner_no=我` 的任务，`meta.rev` 冲突 409；`/v3` 静态映射与旧版 `/` 并存 |
 | TASK-20261207-default-v3 | 见 git | — | 0.17.2：静态入口换默认——`/` 与 `/v3` 出 v3 页面，旧版退到 `/old` 与 `/index.html`；接口语义、登录与数据不动 |
+| TASK-20261207-v3-cat-tree-persist | 见 git | — | 0.17.5：`/api/v3/state` 并入本部门分类树并带 `own/by/sort`；`/api/v3/sync` 持久化 `cats[]`（只 upsert 自己、只删自己且未被引用的节点）；新增 INV-8；`v3.js` 纳入本模块 paths 与受保护面 |

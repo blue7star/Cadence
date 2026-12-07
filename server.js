@@ -2266,7 +2266,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/v3/sync' && req.method === 'POST') {
       if (isAdmin) return sendJSON(res, 403, { ok: false, msg: '管理账号不参与业务数据' });
-      const r = v3.sync({ db, me, body, upsertTask, applySync, parseStages, bumpRev });
+      const r = v3.sync({ db, me, body, upsertTask, applySync, parseStages, bumpRev, upsertCat });
       if (!r.conflict) logOp(me, 'v3sync', 'w=' + r.written + ' e=' + (r.errors || []).length, ip);
       return sendJSON(res, r.conflict ? 409 : 200, r);
     }

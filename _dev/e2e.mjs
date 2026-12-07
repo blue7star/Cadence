@@ -413,6 +413,64 @@ async function main() {
     if (await js(`!!document.querySelector('#auth.show')`)) await asUser('1012');
   }
 
+  /* 0.17.5：分类树不再只是「能看」——树主人加的节点要落库，刷新还在；别人的树只读。
+     这里直接用 1012 的演示树（1012_c1/c2/c3）验证写回，再用 1001 验证同部门非树主只读。 */
+  {
+    const O = BASE.replace(/\/+$/, '');
+    await goto(O + '/');
+    await waitFor(`document.querySelector('.nav-item[data-v="dept"]')`, 8000);
+    await js(`document.querySelector('.nav-item[data-v="dept"]').click(); 'ok'`);
+    await sleep(800);
+    const entry = await js(`({own:S.cats.filter(c=>c.own).length,btn:!!document.querySelector('[data-act="cm-open"]'),roots:(S.deptCat[S.scope.dept]||[]).length})`);
+    check('v3 分类树：树主人能看到自己的树和管理入口', entry.own >= 3 && entry.btn && entry.roots >= 3,
+      JSON.stringify(entry), {tier:'T1',inv:'MOD-server-api/INV-8',feat:'cat'});
+    if (entry.btn) {
+      await js(`document.querySelector('[data-act="cm-open"]').click(); 'ok'`);
+      await waitFor(`document.querySelector('#cmBody')`, 5000);
+      const modal = await js(`({ro:CMRO,rows:document.querySelectorAll('#cmBody .cmrow').length,edit:document.querySelectorAll('#cmBody [data-act="cm-edit"]').length})`);
+      check('v3 分类树：树主人打开是可编辑态', modal.ro === false && modal.rows >= 4 && modal.edit >= 4,
+        JSON.stringify(modal), {tier:'T1',inv:'MOD-server-api/INV-8',feat:'cat'});
+
+      await js(`document.querySelector('#modal .mf [data-act="cm-new"]').click(); 'ok'`);
+      await waitFor(`document.querySelector('#cmInput')`, 3000);
+      await js(`document.querySelector('#cmInput').value='E2E分类'; document.querySelector('#cmBody [data-act="cm-save"]').click(); 'ok'`);
+      await sleep(1600);
+      const added = await js(`S.cats.find(c=>c.n==='E2E分类'&&c.own)?.id||''`);
+      check('v3 分类树：新增一级项目能保存', !!added, added ? '' : 'S.cats 里没有新节点', {tier:'T1',inv:'MOD-server-api/INV-8',feat:'cat'});
+
+      if (added) {
+        await goto(O + '/');
+        await waitFor(`document.querySelector('.nav-item[data-v="dept"]')`, 8000);
+        await js(`document.querySelector('.nav-item[data-v="dept"]').click(); 'ok'`);
+        await sleep(800);
+        const persisted = await js(`!!S.cats.find(c=>c.id===${JSON.stringify(added)}&&c.own)`);
+        check('v3 分类树：刷新后新增节点还在', persisted,
+          persisted ? '' : '刷新后节点消失', {tier:'T1',inv:'MOD-server-api/INV-8',feat:'cat'});
+
+        await js(`document.querySelector('[data-act="cm-open"]').click(); 'ok'`);
+        await waitFor(`document.querySelector('#cmBody')`, 5000);
+        await js(`document.querySelector('#cmBody [data-act="cat-del"][data-id="${added}"]').click(); 'ok'`);
+        await sleep(300);
+        await js(`document.querySelector('#cmBody [data-act="cm-del-do"][data-id="${added}"]').click(); 'ok'`);
+        await sleep(1500);
+        const gone = await js(`!S.cats.find(c=>c.id===${JSON.stringify(added)})`);
+        check('v3 分类树：删除只删自己的空节点', gone,
+          gone ? '' : '删除后节点仍在', {tier:'T1',inv:'MOD-server-api/INV-8',feat:'cat'});
+      }
+    }
+    await asUser('1001');
+    await goto(O + '/');
+    await waitFor(`document.querySelector('.nav-item[data-v="dept"]')`, 8000);
+    await js(`document.querySelector('.nav-item[data-v="dept"]').click(); 'ok'`);
+    await sleep(800);
+    await js(`document.querySelector('[data-act="cm-open"]')?.click(); 'ok'`);
+    await waitFor(`document.querySelector('#cmBody')`, 5000);
+    const ro = await js(`({ro:CMRO,edit:document.querySelectorAll('#cmBody [data-act="cm-edit"]').length,rows:document.querySelectorAll('#cmBody .cmrow').length})`);
+    check('v3 分类树：同部门非树主打开是只读', ro.ro === true && ro.edit === 0 && ro.rows >= 4,
+      JSON.stringify(ro), {tier:'T1',inv:'MOD-server-api/INV-8',feat:'cat'});
+    await asUser('1012');
+  }
+
   /* ---------- 2 七个页面 ---------- */
   for (const v of ['today', 'assign', 'routine', 'special', 'intake', 'calendar', 'settings']) {
     const title = await nav(v);
@@ -541,22 +599,27 @@ async function main() {
   /* ---------- 6 日历显示的是「这一段活」，不是父任务名 ---------- */
   await nav('calendar');
   const stageCal = await js(`(function(){
-    const cells=[...document.querySelectorAll('[data-date]')];
+    const cells=[...document.querySelectorAll('.cell[data-date]')];
     const dates=cells.map(c=>c.dataset.date);
-    let hit=null;
-    for(const t of S.tasks){
-      /* 只挑自己的：下属的专项现在也可见，但那是只读的，拿来测「格子显示哪一段」会挑错对象 */
-      if(t.type!=='special'||t.ownerNo!==S.me.no) continue;
-      for(const st of (t.stages||[])){
-        if(st.start&&st.end&&dates.includes(st.start)){ hit={t:t,st:st}; break; }
+    let pick=null;
+    /* 不按 S.tasks 猜「哪个段应该出」：一格最多铺 8 条，排到第 9 条的段本来就不在 DOM 里。
+       直接从实际露出的阶段 chip 反查任务，挑第一个自己的专项段。 */
+    for(const c of cells){
+      for(const ch of c.querySelectorAll('.chip.cal')){
+        const par=ch.querySelector('.par'), lbl=ch.querySelector('.lbl');
+        const id=ch.dataset.id||'';
+        const t=S.tasks.find(x=>x.id===id);
+        if(!par||!lbl||!t||t.type!=='special'||t.ownerNo!==S.me.no) continue;
+        pick={cell:c, ch, t, stage:lbl.textContent.trim(), parent:par.textContent.replace(/^↳\\s*/,'').trim()};
+        break;
       }
-      if(hit) break;
+      if(pick) break;
     }
-    if(!hit) return {err:'当月没有带阶段区间的专项'};
-    const cell=cells.find(c=>c.dataset.date===hit.st.start);
+    if(!pick) return {err:'当月格子里没有自己的专项阶段 chip'};
+    const cell=pick.cell;
     cell.click();
     /* 正文和角标分开取：正文写的是「哪一段」，角标写的是「哪件事」 */
-    return {id:hit.t.id, parent:hit.t.title, stage:hit.st.name,
+    return {id:pick.t.id, parent:pick.parent, stage:pick.stage,
       chips:[...cell.querySelectorAll('.chip.cal')].map(e=>((e.querySelector('.lbl')||e).textContent)),
       pars:[...cell.querySelectorAll('.chip.cal .par')].map(e=>e.textContent.replace(/^↳\\s*/,'')),
       diag:{n:dates.length,dup:dates.filter((d,i)=>dates.indexOf(d)!==i),view:(cell.closest('#view')||{}).id||'',

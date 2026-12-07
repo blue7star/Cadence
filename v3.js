@@ -41,20 +41,25 @@ function buildState(ctx) {
   const myDept = (emp[me] || {}).dept || '';
 
   /* 分类：原版按 owner_no 每人一棵树，成员自己往往没有树（1002 一棵都没有），
-     所以要把「我可见任务所引用到的分类」的属主树也并进来，否则别人的任务只剩 id。 */
+     所以要把「我可见任务所引用到的分类」的属主树也并进来，否则别人的任务只剩 id。
+     0.17.5：同部门成员的树也并进来——部门通用分类树挂在一个人名下，组内都能选、都能读；
+     写仍然只写 owner_no=我 的那一棵。 */
   const catOwners = new Set([me]);
   (st.tasks || []).forEach(t => { if (t.ownerNo) catOwners.add(t.ownerNo); if (t.publisherNo) catOwners.add(t.publisherNo); });
+  const deptNos = new Set((roster || []).filter(e => e.dept === myDept).map(e => e.no));
+  deptNos.forEach(no => catOwners.add(no));
   const catRows = [];
   const catSeen = new Set();
-  const qCat = db.prepare('SELECT id,owner_no,name,parent_id FROM cat WHERE owner_no=? ORDER BY parent_id,id');
+  const qCat = db.prepare('SELECT id,owner_no,name,parent_id,sort FROM cat WHERE owner_no=? ORDER BY sort,id');
   catOwners.forEach(no => qCat.all(no).forEach(r => { if (!catSeen.has(r.id)) { catSeen.add(r.id); catRows.push(r); } }));
   const byId = {}; catRows.forEach(r => { byId[r.id] = r; });
+  const sorted = catRows.slice().sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.id).localeCompare(String(b.id)));
   const cats = [];
-  catRows.filter(r => !r.parent_id || !byId[r.parent_id]).forEach(r => {
-    cats.push({ id: r.id, p: null, n: r.name, d: 1 });
+  sorted.filter(r => !r.parent_id || !byId[r.parent_id]).forEach(r => {
+    cats.push({ id: r.id, p: null, n: r.name, d: 1, own: r.owner_no === me, by: r.owner_no, sort: Number(r.sort) || 0 });
   });
-  catRows.filter(r => r.parent_id && byId[r.parent_id]).forEach(r => {
-    cats.push({ id: r.id, p: r.parent_id, n: r.name, d: 2 });
+  sorted.filter(r => r.parent_id && byId[r.parent_id]).forEach(r => {
+    cats.push({ id: r.id, p: r.parent_id, n: r.name, d: 2, own: r.owner_no === me, by: r.owner_no, sort: Number(r.sort) || 0 });
   });
 
   const recById = {};
@@ -109,7 +114,8 @@ function buildState(ctx) {
     starMap: { [me]: star },
     reports: [], logs: {}, pubFold: false, stPop: '', colmode: 'full', logOpen: false,
     cfg: { waitY: 3, waitR: 7, riskDays: 3, mineWorkday: true, todoInDept: false },
-    users, cats, catNames, deptCat: myDept ? { [myDept]: cats.map(c => c.id) } : {},
+    users, cats, catNames,
+    deptCat: myDept ? { [myDept]: catRows.filter(r => deptNos.has(r.owner_no) || r.owner_no === me).map(r => r.id) } : {},
     tasks, units, series: []
   };
   S.users[me] = Object.assign({}, S.users[me], { role: isLead ? 'lead' : (S.users[me] || {}).role || 'member' });
@@ -149,13 +155,15 @@ function stageSnapshot(list) {
 }
 
 function sync(ctx) {
-  const { db, me, body, upsertTask, applySync } = ctx;
+  const { db, me, body, upsertTask, applySync, upsertCat } = ctx;
   const S = body.S || {};
   const rev = Number(body.rev || 0);
   const cur = Number(db.prepare("SELECT v FROM meta WHERE k='rev'").get().v);
   if (rev && rev !== cur) return { ok: false, conflict: true, rev: cur, msg: '数据已被别人改过，已重新加载' };
 
   const myRows = new Map(db.prepare('SELECT * FROM task WHERE owner_no=?').all(me).map(r => [r.id, r]));
+  const myCatRows = db.prepare('SELECT id,parent_id FROM cat WHERE owner_no=?').all(me);
+  const myCatIds = new Set(myCatRows.map(r => r.id));
   const unitsBy = {};
   (S.units || []).forEach(u => { (unitsBy[u.task] = unitsBy[u.task] || []).push(u); });
 
@@ -238,9 +246,48 @@ function sync(ctx) {
     const r = applySync(me, { del: { tasks: gone } });
     written += r.n || 0; changed += r.n || 0;
   }
-  if (changed && typeof ctx.bumpRev === 'function') ctx.bumpRev();
+  /* 分类树：只写「我的」那棵。S.cats 里还并着同部门/别人任务引用的分类，
+     那些只用于显示和选，不能借一次 sync 改到自己名下。 */
+  let catWritten = 0;
+  if (Array.isArray(S.cats) && typeof upsertCat === 'function') {
+    const incoming = new Map();
+    (S.cats || []).forEach(c => { if (c && c.id) incoming.set(String(c.id), c); });
+    for (const c of incoming.values()) {
+      const id = String(c.id);
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) continue;
+      const exists = db.prepare('SELECT owner_no FROM cat WHERE id=?').get(id);
+      if (exists && exists.owner_no !== me) continue;
+      if (!exists && !c.own) continue;              // 别人的树，不落库
+      const name = String(c.n || '').trim().slice(0, 40);
+      if (!name) continue;
+      const parent = c.p ? String(c.p) : null;
+      if (parent === id) continue;
+      if (parent && !myCatIds.has(parent) && !(incoming.get(parent) || {}).own) continue;
+      const sort = Number(c.sort) || 0;
+      const old = db.prepare('SELECT name,parent_id,sort FROM cat WHERE id=?').get(id);
+      if (old && old.name === name && (old.parent_id || null) === parent && (Number(old.sort) || 0) === sort) continue;
+      const ok = upsertCat(me, {
+        id, name,
+        level: Number(c.d) === 2 ? 2 : 1,
+        parentId: parent,
+        sort
+      });
+      if (ok) catWritten++;
+    }
+    /* 删除：只删自己的、S 里已经没有的；被 task/rule 引用的一律留着，宁可留一个空节点，不弄丢挂账。 */
+    for (const id of myCatIds) {
+      if (incoming.has(id)) continue;
+      const used = db.prepare('SELECT 1 FROM task WHERE cat1=? OR cat2=? LIMIT 1').get(id, id)
+        || db.prepare('SELECT 1 FROM rule WHERE cat1=? OR cat2=? LIMIT 1').get(id, id);
+      if (used) continue;
+      catWritten += db.prepare('DELETE FROM cat WHERE id=? AND owner_no=?').run(id, me).changes;
+    }
+  }
+  if (changed || catWritten) {
+    if (typeof ctx.bumpRev === 'function') ctx.bumpRev();
+  }
 
-  return { ok: true, rev: Number(db.prepare("SELECT v FROM meta WHERE k='rev'").get().v), written, errors, skipped: skipped.slice(0, 5) };
+  return { ok: true, rev: Number(db.prepare("SELECT v FROM meta WHERE k='rev'").get().v), written, cats: catWritten, errors, skipped: skipped.slice(0, 5) };
 }
 
 module.exports = { buildState, sync, cycleToRec };

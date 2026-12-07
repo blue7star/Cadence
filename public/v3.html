@@ -1299,16 +1299,18 @@ function mineStats(list){
 /* 按层级看台账：一级项目 → 二级项目 → 工作事项 → 任务行，一张表内树形展开 */
 let cmDs='';
 let CMED=null;
+let CMRO=false;
 function cmHtml(ds){
  const inp=(id,val,ph,lab)=>'<input class="cmin" id="cmInput" value="'+esc(val||'')+'" placeholder="'+esc(ph||'')+'"'
    +' onkeydown="if(event.key===\'Enter\'){this.nextElementSibling.click()}if(event.key===\'Escape\'){this.nextElementSibling.nextElementSibling.click()}">'
    +'<button class="btn sm primary" data-act="cm-save" data-id="'+id+'">'+lab+'</button>'
    +'<button class="btn sm" data-act="cm-cancel">取消</button>';
+ const editable=!CMRO;
  const line=(c,ind)=>{
-  if(CMED&&CMED.mode==='rename'&&CMED.id===c.id)
+  if(editable&&CMED&&CMED.mode==='rename'&&CMED.id===c.id)
    return '<div class="cmrow" style="padding-left:'+(ind*18)+'px"><span class="ar">'+(c.d===1?'▾':'·')+'</span>'
     +inp(c.id,c.n,'','保存')+'</div>';
-  if(CMED&&CMED.mode==='del'&&CMED.id===c.id){
+  if(editable&&CMED&&CMED.mode==='del'&&CMED.id===c.id){
    const cn=S.tasks.filter(t=>childCats(c.id).includes(t.cat)).length;
    return '<div class="cmrow" style="padding-left:'+(ind*18)+'px;background:#fef2f2"><span class="ar">!</span>'
     +'<b style="color:#b91c1c">确认删除「'+esc(c.n)+'」'+(c.d===1?'（会连同下面的事项一起删）':'')+'</b>'
@@ -1318,27 +1320,36 @@ function cmHtml(ds){
   const cnt=S.tasks.filter(t=>childCats(c.id).includes(t.cat)).length;
   let s='<div class="cmrow" style="padding-left:'+(ind*18)+'px"><span class="ar">'+(c.d===1?'▾':'·')+'</span><b>'+esc(c.n)+'</b>'
    +'<span class="mini">'+cnt+' 条任务</span><span class="spacer"></span>'
-   +'<button class="btn sm" data-act="cm-edit" data-id="'+c.id+'">改名</button>'
-   +'<button class="btn sm danger" data-act="cat-del" data-id="'+c.id+'">删除</button>'
-   +(c.d===1?'<button class="btn sm" data-act="cm-new" data-id="'+c.id+'">＋ 事项</button>':'')+'</div>';
-  if(CMED&&CMED.mode==='new'&&CMED.parent===c.id)
+   +(editable?'<button class="btn sm" data-act="cm-edit" data-id="'+c.id+'">改名</button>'
+    +'<button class="btn sm danger" data-act="cat-del" data-id="'+c.id+'">删除</button>'
+    +(c.d===1?'<button class="btn sm" data-act="cm-new" data-id="'+c.id+'">＋ 事项</button>':'')
+    :'<span class="mini" style="color:#94a3b8">只读</span>')+'</div>';
+  if(editable&&CMED&&CMED.mode==='new'&&CMED.parent===c.id)
    s+='<div class="cmrow" style="padding-left:'+((ind+1)*18)+'px"><span class="ar">·</span>'
     +inp(c.id,'',c.n+' 下新增工作事项','加入')+'</div>';
   return s;
  };
  const out=[];
- if(CMED&&CMED.mode==='new'&&!CMED.parent)
+ if(editable&&CMED&&CMED.mode==='new'&&!CMED.parent)
   out.push('<div class="cmrow" style="padding-left:0"><span class="ar">▾</span>'+inp('','','新增一级项目名','加入')+'</div>');
- S.cats.filter(c=>c.d===1&&(S.deptCat[ds]||[]).includes(c.id)).forEach(r=>{
+ const pool=CMRO
+   ?S.cats.filter(c=>c.d===1&&(S.deptCat[ds]||[]).includes(c.id))
+   :S.cats.filter(c=>c.d===1&&c.own);
+ pool.forEach(r=>{
   out.push(line(r,0));
   S.cats.filter(c=>c.p===r.id).forEach(c2=>out.push(line(c2,1)));
  });
- return out.join('')||'<div class="empty">这个部门还没有分类，先加一个一级项目</div>';
+ if(!out.length)return '<div class="empty">'+(CMRO?'这个部门还没有分类树':'你还没有自己的分类树，先加一个一级项目')+'</div>';
+ const owner=CMRO?(pool[0]||{}).by:'';
+ return (CMRO?'<div class="mini" style="padding:6px 2px 10px;color:#b45309">这套树属于 <b>'+esc(U(owner).n)+'</b>，只有本人能改；你可以在新建任务时直接选用。</div>':'')+out.join('');
 }
-function openCm(){cmDs=curDept();
- $('#modal').innerHTML='<div class="mh">管理分类 · '+esc(cmDs)+'<span class="mini" style="font-weight:400">两级：一级项目 → 工作事项。删之前要先把上面的任务挪走</span></div>'
+function openCm(){cmDs=curDept();CMED=null;
+ const own=S.cats.filter(c=>c.d===1&&c.own);
+ const dept=(S.deptCat[cmDs]||[]).filter(id=>{const c=cat(id);return c&&c.d===1});
+ CMRO=!own.length&&dept.length>0;
+ $('#modal').innerHTML='<div class="mh">'+(CMRO?'分类树 · '+esc(cmDs)+'（只读）':'管理我的分类 · '+esc(cmDs))+'<span class="mini" style="font-weight:400">两级：一级项目 → 工作事项。删之前要先把上面的任务挪走</span></div>'
   +'<div class="mb" id="cmBody">'+cmHtml(cmDs)+'</div>'
-  +'<div class="mf"><button class="btn" data-act="close-modal">关闭</button><button class="btn primary" data-act="cm-new" data-id="">＋ 一级项目</button></div>';
+  +'<div class="mf"><button class="btn" data-act="close-modal">关闭</button>'+(CMRO?'':'<button class="btn primary" data-act="cm-new" data-id="">＋ 一级项目</button>')+'</div>';
  $('#modalWrap').classList.add('show')}
 function cmRefresh(){const b=$('#cmBody');if(b)b.innerHTML=cmHtml(cmDs);
  if(CMED)setTimeout(()=>{const i=$('#cmInput');if(i){i.focus();if(CMED.mode==='rename')i.select()}},0)}
@@ -1350,8 +1361,8 @@ function catTree(list,opt){
    +'<span class="cnt">'+n+' 项</span>'+(over?'<span class="cnt red">'+over+' 逾期</span>':'')
    +(colp?'<span class="cnt" style="background:#fff;color:#64748b">已收起</span>':'')
    +'<span class="spacer"></span>'
-   +(mg&&id?'<button class="btn sm act" data-act="cat-rename" data-id="'+id+'" title="改名">✎ 改名</button><button class="btn sm act danger" data-act="cat-del" data-id="'+id+'" title="删除这个节点">删</button>':'')
-   +(mg&&id&&tip?'<button class="btn sm act" data-act="add-child" data-v="'+id+'" title="在这里加一个'+tip+'">＋ '+tip+'</button>':'')
+   +(mg&&id&&cat(id)&&cat(id).own?'<button class="btn sm act" data-act="cat-rename" data-id="'+id+'" title="改名">✎ 改名</button><button class="btn sm act danger" data-act="cat-del" data-id="'+id+'" title="删除这个节点">删</button>':'')
+   +(mg&&id&&cat(id)&&cat(id).own&&tip?'<button class="btn sm act" data-act="add-child" data-v="'+id+'" title="在这里加一个'+tip+'">＋ '+tip+'</button>':'')
    +(id&&cat(id)&&cat(id).d===2?'<button class="btn sm act" data-act="pub-here" data-v="'+id+'" title="在这个事项下直接建任务，分类已预选">＋ 任务</button>':'')+'</div>');
  };
  const roots=S.cats.filter(c=>c.d===1&&list.some(t=>childCats(c.id).includes(t.cat)));
@@ -1600,6 +1611,7 @@ function calHtml(list,opt){
 function renderDept(){
  S.vt=S.vt||{};if(!S.vt.dept)S.vt.dept='overview'; /* 部门首屏＝概览，台账降为下钻 */
  const ds=curDept(),depts=myDepts();
+ const canCat=canManage(ds)||S.cats.some(c=>c.own);
  let h='<div class="dhead">';
  if(depts.length>1)h+='<div class="seg">'+depts.map(d=>'<button class="'+(ds===d?'on':'')+'" data-act="scope-dept" data-v="'+d+'">'+d+'</button>').join('')+'</div>';
  else h+='<div class="pill">'+ds+' · 你只属于这个部门</div>';
@@ -1616,7 +1628,7 @@ function renderDept(){
  /* v1.3 修正：未分类节点＝cat 为空的任务（专项/协作/漏挂），不再恒空 */
  const inCat=(t)=>!S.selCat?true:(S.selCat==='__none'?!t.cat:childCats(S.selCat).includes(t.cat));
  const shown=applyFilter(all.filter(inCat));
- h+='<div class="grid-dept'+(S.vt.dept==='ledger'?' one':'')+'"><div class="card" style="padding:10px"><div class="card-h"><h2>分类树</h2><span class="hint">'+ds+'</span><div class="spacer"></div>'+(canManage(ds)?'<button class="btn sm" data-act="add-root">+ 一级</button>':'')+'</div>'
+ h+='<div class="grid-dept'+(S.vt.dept==='ledger'?' one':'')+'"><div class="card" style="padding:10px"><div class="card-h"><h2>分类树</h2><span class="hint">'+ds+'</span><div class="spacer"></div>'+(canCat?'<button class="btn sm" data-act="add-root">+ 一级</button>':'')+'</div>'
  +'<div class="tn'+(S.selCat===''?' on':'')+'" data-act="cat" data-v=""><span class="ar">·</span><span class="nm">全部工作事项</span><span class="ct">'+all.length+'</span></div>'
  +(all.filter(t=>!t.cat).length?'<div class="tn'+(S.selCat==='__none'?' on':'')+'" data-act="cat" data-v="__none"><span class="ar">·</span><span class="nm" style="color:#b45309">未分类</span><span class="ct" style="background:#fff7ed;color:#c2410c">'+all.filter(t=>!t.cat).length+'</span></div>':'')
  +S.cats.filter(c=>c.d===1&&S.deptCat[ds].includes(c.id)).map(rid=>treeHtml(rid.id,ds)).join('')
@@ -1628,9 +1640,9 @@ if(S.vt.dept==='ledger'){h+='<div class="sumline"><span>在办 <b>'+cnt(t=>t.st!
  h+='<div class="card">';
  h+=fbar({count:(S.selCat==='__none'?'未分类':(S.selCat&&cat(S.selCat)?cat(S.selCat).n:'全部工作事项'))+' · '+list.length+' 条'+(S.selCat!=='__none'&&all.filter(t=>!t.cat).length?'（另有 '+all.filter(t=>!t.cat).length+' 条未分类）':''),who:Object.values(S.users).filter(u=>u.dept===ds)});
  if(S.vt.dept==='ledger'){
-  h+='<div class="lgt"><b>按项目看台账</b><span>一级项目 → 工作事项 → 任务 · 专项的步骤写在任务里</span><span class="spacer"></span>'+(canManage(ds)?'<button class="btn sm" data-act="colmode" title="完整＝和行政母版一样的 10 列；精简＝只留任务/负责人/进度/时间/状态">列：'+(S.colmode==='full'?'完整':'精简')+'</button>'
- +'<button class="btn sm" data-act="cm-open">管理分类</button><button class="btn sm" data-act="add-root">＋ 一级项目</button>':'')+'</div>';
-  h+=catTree(list,{manage:canManage(ds)});
+  h+='<div class="lgt"><b>按项目看台账</b><span>一级项目 → 工作事项 → 任务 · 专项的步骤写在任务里</span><span class="spacer"></span>'+(canManage(ds)?'<button class="btn sm" data-act="colmode" title="完整＝和行政母版一样的 10 列；精简＝只留任务/负责人/进度/时间/状态">列：'+(S.colmode==='full'?'完整':'精简')+'</button>':'')
+ + (canCat?'<button class="btn sm" data-act="cm-open">管理分类</button><button class="btn sm" data-act="add-root">＋ 一级项目</button>':'')+'</div>';
+  h+=catTree(list,{manage:canCat});
  }else{
   h+=calHtml(list,{workdayOnly:false});
  }
@@ -1667,6 +1679,7 @@ function sparkLine(vals,w,ht){
 }
 function overviewHtml(ds){
  const list=deptTasks(ds),s=rngStat(list);
+ const canCat=canManage(ds)||S.cats.some(c=>c.own);
  const paused=list.filter(t=>t.st==='paused').length;
  const us=Object.values(S.users).filter(u=>u.dept===ds).map(u=>u.no);
  const rd=S.cfg.riskDays==null?3:S.cfg.riskDays;
@@ -1740,9 +1753,16 @@ function overviewHtml(ds){
  h+='<div class="card"><div class="card-h"><h2>人员负载</h2><span class="hint">每个人手上多少、逾期多少 · 点人名看清单</span></div>'
   +personRows(list,us)+'</div>';
 
+ /* —— 分类树（完整，含未挂任务的事项） —— */
+ const allRoots=S.cats.filter(c=>c.d===1&&(S.deptCat[ds]||[]).includes(c.id));
+ const allNodes=allRoots.reduce((n,r)=>n+1+S.cats.filter(c=>c.p===r.id).length,0);
+ h+='<div class="card"><div class="card-h"><h2>分类树</h2><span class="hint">'+allRoots.length+' 个一级 · '+allNodes+' 个节点 · 点 ▸ 展开；没挂任务的事项也在这里</span><div class="spacer"></div>'
+  +(canCat?'<button class="btn sm" data-act="cm-open">管理分类</button>':'')+'</div>'
+  +'<div style="max-height:420px;overflow:auto;padding:2px 2px 4px">'+(allRoots.map(r=>treeHtml(r.id,ds)).join('')||'<div class="empty">这个部门还没有分类树</div>')+'</div></div>';
+
  /* —— 台账 —— */
  h+='<div class="card"><div class="card-h"><h2>台账</h2><span class="hint">共 '+list.length+' 条 · 按 一级项目 → 工作事项 分组，点分组行折叠</span><div class="spacer"></div><span class="mini">点标题开抽屉看全貌</span></div>'
-  +'<div style="max-height:660px;overflow:auto;border-top:1px solid var(--line2);padding-top:2px">'+catTree(list,{manage:canManage(ds)})+'</div>'
+  +'<div style="max-height:660px;overflow:auto;border-top:1px solid var(--line2);padding-top:2px">'+catTree(list,{manage:canCat})+'</div>'
   +'</div>';
  return h;
 }
@@ -1762,7 +1782,7 @@ function catHtml(ds){
  return h;
 }
 function treeHtml(id,ds){const c=cat(id);if(!c)return '';const kids=S.cats.filter(x=>x.p===id);const ids=childCats(id); const n=S.tasks.filter(t=>t.dept===ds&&ids.includes(t.cat)).length;const over=n&&S.tasks.filter(t=>t.dept===ds&&ids.includes(t.cat)&&isOver(t)).length;
- let h='<div class="tn d'+c.d+(S.selCat===id?' on':'')+'" data-act="cat" data-v="'+id+'"><span class="ar" data-act="exp" data-v="'+id+'">'+(kids.length?(S.expanded[id]?'▾':'▸'):'·')+'</span><span class="nm">'+c.n+'</span>'+(over?'<span class="ct" style="background:#fef2f2;color:#dc2626">'+over+'逾期</span>':'')+'<span class="ct">'+n+'</span>'+(c.d===3?'<span class="addk" data-act="pub-here" data-v="'+id+'" title="在这个工作事项下建任务，分类已预选">＋任务</span>':'')+(canManage(ds)?'<button class="padd" data-act="add-child" data-v="'+id+'" title="加子节点">＋</button>':'')+'</div>';
+ let h='<div class="tn d'+c.d+(S.selCat===id?' on':'')+'" data-act="cat" data-v="'+id+'"><span class="ar" data-act="exp" data-v="'+id+'">'+(kids.length?(S.expanded[id]?'▾':'▸'):'·')+'</span><span class="nm">'+c.n+'</span>'+(over?'<span class="ct" style="background:#fef2f2;color:#dc2626">'+over+'逾期</span>':'')+'<span class="ct">'+n+'</span>'+(c.d===3?'<span class="addk" data-act="pub-here" data-v="'+id+'" title="在这个工作事项下建任务，分类已预选">＋任务</span>':'')+(canManage(ds)&&c.own?'<button class="padd" data-act="add-child" data-v="'+id+'" title="加子节点">＋</button>':'')+'</div>';
  if(S.expanded[id])kids.forEach(k=>h+=treeHtml(k.id,ds));return h}
 
 /* ==== 周报 / 月报：同一个生成器，按周期出页面 / txt / Excel ==== */
@@ -2456,7 +2476,7 @@ document.addEventListener('click',e=>{
  if(a==='fclean'){S.f={q:'',scope:'',shape:'',collab:'',st:'',who:'',imp:false,star:false,pub:false,late:false,over:false};return render()}
  if(a==='cat'){S.selCat=(v==='__none'?v:(v||''));return render()}
  if(a==='exp'){e.stopPropagation();S.expanded[v]=!S.expanded[v];return render()}
- if(a==='add-child'||a==='add-root'){const ds=curDept();if(!canManage(ds)&&me().role!=='admin')return toast('仅主管/管理员可编辑分类树');
+ if(a==='add-child'||a==='add-root'){const ds=curDept();if(!canManage(ds)&&me().role!=='admin'&&!S.cats.some(c=>c.own))return toast('仅主管/管理员或分类树主人可编辑分类树');
   const par=a==='add-child'?cat(el.dataset.v):null;if(par&&par.d>=2)return toast('分类只到两层：工作事项下面直接建任务，拆步骤写进任务的「段」');
   const ds0=curDept();if(ds0!==cmDs||!$('#cmBody'))openCm();CMED={mode:'new',parent:par?par.id:''};cmRefresh();return}
  if(a==='rpt-auto'){const tpl=document.querySelectorAll('.rpt-in');const mineDone=S.tasks.filter(t=>t.owner===S.me&&t.st==='done'&&t.doneAt&&dayDiff(t.doneAt)<=7);const waitT=S.tasks.filter(t=>t.owner===S.me&&isStuck(t));
@@ -2495,29 +2515,37 @@ document.addEventListener('click',e=>{
  if(a==='colmode'){S.colmode=(S.colmode==='full'?'slim':'full');save();render();toast(S.colmode==='full'?'按行政母版：10 列全摊开':'精简：只留 5 列');return}
  if(a==='cm-open'){return openCm()}
  if(a==='cat-rename'||a==='cm-edit'){const c=cat(el.dataset.id);if(!c)return;const ds=curDept();
-  if(!canManage(ds)&&me().role!=='admin')return toast('仅主管/管理员可编辑分类树');
+  if(!c.own&&me().role!=='admin')return toast('这套树不属于你，不能改');
+  if(!canManage(ds)&&me().role!=='admin'&&!c.own)return toast('仅主管/管理员可编辑分类树');
   if(!$('#cmBody'))openCm();CMED={mode:'rename',id:c.id};cmRefresh();return}
- if(a==='cm-new'){const ds=curDept();if(!canManage(ds)&&me().role!=='admin')return toast('仅主管/管理员可编辑分类树');
+ if(a==='cm-new'){const ds=curDept();if(CMRO)return toast('这套树不属于你，不能改');
+  if(!canManage(ds)&&me().role!=='admin'&&!S.cats.some(c=>c.own))return toast('仅主管/管理员或分类树主人可编辑分类树');
   if(!$('#cmBody'))openCm();CMED={mode:'new',parent:el.dataset.id||''};cmRefresh();return}
  if(a==='cm-cancel'){CMED=null;cmRefresh();return}
- if(a==='cm-save'){const box=$('#cmInput');const nm=(box&&box.value||'').trim();
+ if(a==='cm-save'){if(CMRO)return toast('这套树不属于你，不能改');
+  const box=$('#cmInput');const nm=(box&&box.value||'').trim();
   if(!nm)return toast('名字不能为空');if(nm.length>24)return toast('名字太长，24 字以内');
   const id=el.dataset.id||'';
-  if(CMED&&CMED.mode==='rename'){const c=cat(id);if(!c)return;if(nm===c.n){CMED=null;return cmRefresh()}
+  if(CMED&&CMED.mode==='rename'){const c=cat(id);if(!c)return;if(!c.own&&me().role!=='admin')return toast('这套树不属于你，不能改');if(nm===c.n){CMED=null;return cmRefresh()}
    if(S.cats.some(x=>x.id!==c.id&&x.n===nm&&(x.p||'')===(c.p||'')))return toast('同级已经有「'+nm+'」了');
    pushLog('',(c.d===1?'一级项目':'工作事项')+'改名：'+c.n+' → '+nm);c.n=nm}
-  else{const par=id?cat(id):null;if(par&&par.d>=2)return toast('分类只到两层，拆步骤写进任务的「段」');
+  else{const par=id?cat(id):null;if(par&&(!par.own&&me().role!=='admin'))return toast('这套树不属于你，不能改');if(par&&par.d>=2)return toast('分类只到两层，拆步骤写进任务的「段」');
    if(S.cats.some(x=>x.n===nm&&(x.p||'')===(id||'')))return toast('同级已经有「'+nm+'」了');
-   const nid='n'+(Date.now()%1000000);S.cats.push({id:nid,p:id||null,d:par?par.d+1:1,n:nm});
+   const sib=S.cats.filter(x=>x.d===(par?2:1)&&(x.p||'')===(id||'')&&x.own);
+   const sort=(sib.reduce((m,x)=>Math.max(m,Number(x.sort)||0),0)+10);
+   const nid='c'+String(S.me||'u').replace(/[^A-Za-z0-9]/g,'')+'_'+Date.now().toString(36);
+   S.cats.push({id:nid,p:id||null,d:par?par.d+1:1,n:nm,own:true,by:S.me,sort});
    if(!S.deptCat[cmDs])S.deptCat[cmDs]=[];S.deptCat[cmDs].push(nid);if(id)S.expanded[id]=1;}
   CMED=null;save();render();cmRefresh();toast('已保存');return}
  if(a==='cat-del'){const c=cat(el.dataset.id);if(!c)return;const ds=curDept();
-  if(!canManage(ds)&&me().role!=='admin')return toast('仅主管/管理员可编辑分类树');
+  if(!c.own&&me().role!=='admin')return toast('这套树不属于你，不能改');
+  if(!canManage(ds)&&me().role!=='admin'&&!c.own)return toast('仅主管/管理员可编辑分类树');
   const ids=childCats(c.id),n=S.tasks.filter(t=>ids.includes(t.cat)).length;
   if(n)return toast('「'+c.n+'」下面还有 '+n+' 条任务，先把它们改挂到别处再删');
   if(!$('#cmBody'))openCm();CMED={mode:'del',id:c.id};cmRefresh();return}
  if(a==='cm-del-do'){const c=cat(el.dataset.id);if(!c)return;const ds=curDept();
-  if(!canManage(ds)&&me().role!=='admin')return toast('仅主管/管理员可编辑分类树');
+  if(!c.own&&me().role!=='admin')return toast('这套树不属于你，不能改');
+  if(!canManage(ds)&&me().role!=='admin'&&!c.own)return toast('仅主管/管理员可编辑分类树');
   const ids=childCats(c.id),n2=S.tasks.filter(t=>ids.includes(t.cat)).length;
   if(n2)return toast('「'+c.n+'」下面还有 '+n2+' 条任务，先把它们改挂到别处再删');
   pushLog('',(c.d===1?'一级项目':'工作事项')+'删除：'+c.n);

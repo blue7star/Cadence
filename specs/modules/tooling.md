@@ -49,3 +49,4 @@ paths: _dev/, import-emp.js, .agents/gates/, .agents/templates/, .agents/scripts
 | TASK-20261207-default-v3 | 见 git | — | e2e 页面入口改指 `/index.html`（接口基址仍 `BASE`），新增默认入口 4 条断言（`/`→v3、`/old` 与 `/index.html`→旧版、v3 登录门能启动）；401 探活过滤扩到 `/api/v3/state`；浏览器路径支持 `CADENCE_CHROME` 与常见安装路径回退（换机器可跑） |
 | TASK-20261207-calendar-page | 见 git | — | e2e 新增 v3 日历独立页 3 条断言（导航有 `data-v="cal"`、点开标题为「日历」且铺出月历、我的工作不再有列表/日历开关），复用 1012 会话，断言后回旧版继续 |
 | TASK-20261207-m6-portable-snapshot | 见 git | — | M6 历史快照可移植：`candidate_snapshot_path` 是旧机器绝对路径时，按 `artifacts/` 之后相对位置回退；摘要先核原字节，再核 LF↔CRLF 换行尾变体（注明 `after CRLF normalization`），其他差异仍红 |
+| TASK-20261207-v3-cat-tree-persist | 见 git | — | e2e 新增 v3 分类树 6 条 INV-8 断言（树主人入口/可编辑态/新增保存/刷新仍在/删除/同部门只读）；日历「格子显示阶段名」锚点改为从实际露出的阶段 chip 反查——真实库任务变多后一格只铺 8 条，排到第 9 条的段本来就不在 DOM 里，原锚点会误判 |

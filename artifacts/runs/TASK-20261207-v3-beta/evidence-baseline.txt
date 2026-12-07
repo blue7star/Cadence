@@ -1,0 +1,13 @@
+baseline: 2026-12-07
+base_revision: d39d778
+node --check server.js -> 0
+node --check v3.js -> 0
+v3 page /v3 -> 200
+old / -> 200
+app.js -> 200
+GET /api/v3/state (1002) -> 200, tasks=133, units=31
+POST /api/v3/sync same -> written=8, db 536->551 (启动期次由原版引擎补，不是 v3 新增)
+改名 -> written=1
+新建 -> written=1, db 552
+删除 -> written=1, db 551
+旧 rev -> 409 conflict

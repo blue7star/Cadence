@@ -67,3 +67,4 @@ paths: server.js
 | TASK-20261118-perspective-export-range | 见 git | — | 0.16.0：`stages[].child` 增加子专项阶段计划（一层，只读，不带下一层 child）；导出支持 `from/to/preview`，相交即整段、按段过滤、不重复、`from>to` 400 |
 | TASK-20261118-flatten-dispatch-mirror | 见 git | — | 0.16.1：`dispatch{topStageId\|topIndex}` 落点改为一阶阶段本身，不再补同名同起止的二级节点（INV-7）；`undispatch` 撤一级段只删子专项（INV-6 重写）；叶子定义改为 `stageLeaves`（无更细阶段即叶子），状态汇总、勾选与撤回都按新叶子算；`migrateFlattenDispatch` 幂等迁移老 `auto` 段 |
 | TASK-20261119-manager-cognition-loop | 见 git | — | 批1：`stateFor` 任务行新增只读 `doneAt`/`createdAt`（完成统计唯一口径=实际完成日期；等待时长派生依据）；写侧不变——sync 夹带不落库，存量无 `done_at` 暴露 null 不编日期 |
+| TASK-20261207-v3-beta | 见 git | — | v3 适配层：新增 `/api/v3/state` 与 `/api/v3/sync`，复用 `stateFor/upsertTask/applySync`；只写 `owner_no=我` 的任务，`meta.rev` 冲突 409；`/v3` 静态映射与旧版 `/` 并存 |

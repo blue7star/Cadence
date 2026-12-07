@@ -19,6 +19,7 @@ const DB_FILE = process.env.CADENCE_DB
   ? path.resolve(process.env.CADENCE_DB)
   : path.join(DATA_DIR, 'workbench.db');
 const PORT = Number(process.env.PORT || 8788);
+const v3 = require('./v3');
 
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
@@ -2129,6 +2130,8 @@ function logOp(actor, action, detail, ip) {
 function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
   if (rel === '/' || rel === '') rel = '/index.html';
+  /* v3 新版界面：/v3 直接出页面，旧版仍在 / */
+  if (rel === '/v3' || rel === '/v3/') rel = '/v3.html';
   const file = path.join(PUBLIC_DIR, rel.replace(/^\/+/, ''));
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end('forbidden'); }
   fs.stat(file, (err, st) => {
@@ -2252,6 +2255,20 @@ const server = http.createServer(async (req, res) => {
     /* 请求里仍带 me 且与会话不符 → 显式 403，便于抓旧客户端；不做静默兼容（Spec §3.4） */
     const claimed = String((body && body.me) || url.searchParams.get('me') || '');
     if (claimed && claimed !== me) return sendJSON(res, 403, { ok: false, msg: '身份与会话不一致' });
+
+    /* ---- v3 适配层（beta）：新界面读写同一套库 ---- */
+    if (p === '/api/v3/state' && req.method === 'GET') {
+      if (isAdmin) return sendJSON(res, 403, { ok: false, msg: '管理账号不参与业务数据' });
+      const st = stateFor(me);
+      if (!st) return sendJSON(res, 404, { ok: false, msg: '花名册里没有这个工号' });
+      return sendJSON(res, 200, { ok: true, rev: st.rev, S: v3.buildState({ db, me, st, today: st.today }) });
+    }
+    if (p === '/api/v3/sync' && req.method === 'POST') {
+      if (isAdmin) return sendJSON(res, 403, { ok: false, msg: '管理账号不参与业务数据' });
+      const r = v3.sync({ db, me, body, upsertTask, applySync, parseStages, bumpRev });
+      if (!r.conflict) logOp(me, 'v3sync', 'w=' + r.written + ' e=' + (r.errors || []).length, ip);
+      return sendJSON(res, r.conflict ? 409 : 200, r);
+    }
 
     if (p === '/api/logout' && req.method === 'POST') {
       db.prepare('DELETE FROM sess WHERE sid=?').run(sid);

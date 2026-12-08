@@ -52,3 +52,4 @@ paths: _dev/, import-emp.js, tools/, .agents/gates/, .agents/templates/, .agents
 | TASK-20261207-m6-portable-snapshot | 见 git | — | M6 历史快照可移植：`candidate_snapshot_path` 是旧机器绝对路径时，按 `artifacts/` 之后相对位置回退；摘要先核原字节，再核 LF↔CRLF 换行尾变体（注明 `after CRLF normalization`），其他差异仍红 |
 | TASK-20261207-v3-cat-tree-persist | 见 git | — | e2e 新增 v3 分类树 6 条 INV-8 断言（树主人入口/可编辑态/新增保存/刷新仍在/删除/同部门只读）；日历「格子显示阶段名」锚点改为从实际露出的阶段 chip 反查——真实库任务变多后一格只铺 8 条，排到第 9 条的段本来就不在 DOM 里，原锚点会误判 |
 | TASK-20261208-admin-import-tree | 见 git | — | `import-admin.js` 支持 `--tree-owner` / `--cats-only`：多份行政 CSV 共用一棵树、空负责人用 `--owner` 兜底、分类 sort 按 CSV 顺序写、重复导入不 bump rev；`paths:` 补 `tools/` |
+| TASK-20261207-v3-routine-calendar-ui | 见 git | — | 与 v3 上线同批：行政分类树 `--cats-only` 同步到生产（6 个一级 / 23 个二级，按 CSV 首现排序），导入 154 条在预览库验证（空负责人不丢、重复导入 0 新增） |

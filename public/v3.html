@@ -102,7 +102,7 @@ button{font-family:inherit}
   .cst:hover{box-shadow:inset 0 0 0 1px rgba(37,99,235,.45),0 0 0 3px rgba(37,99,235,.10)}
   .cst.doing{background:#2563eb}.cst.paused{background:#a855f7}.cst.done{background:#16a34a}
   .cst.lock{cursor:default;opacity:.55}
-  .cal-chip.done .txt{text-decoration:line-through;opacity:.6}
+  .cal-chip.done .lbl{text-decoration:line-through;opacity:.6}
   .tchips{display:flex;gap:6px;flex-wrap:wrap}
   .tchip{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;font-size:12px;color:var(--ink2);cursor:pointer}
   .tchip:hover{border-color:#bfd3ff}
@@ -733,6 +733,10 @@ body.v3locked .layout{visibility:hidden}
 #v3login input{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:8px;font-family:inherit}
 #v3login .v3err{font-size:11.5px;color:#dc2626;min-height:16px;margin:2px 0 6px}
 #v3login button{width:100%;background:#2563eb;color:#fff;border:0;border-radius:8px;padding:9px;font-size:13px;cursor:pointer}
+.testbar{position:fixed;right:16px;bottom:16px;z-index:80;display:flex;align-items:center;gap:8px;background:#0f172a;color:#fff;border-radius:10px;padding:8px 10px;box-shadow:0 10px 24px rgba(15,23,42,.28);font-size:11.5px}
+.testbar .tb{font-weight:700;color:#93c5fd;white-space:nowrap}
+.testbar .mini{color:#cbd5e1;white-space:nowrap}
+.testbar select{max-width:250px;background:#fff;color:#0f172a;border:1px solid #64748b;border-radius:7px;padding:4px 6px;font-size:11.5px}
 </style>
 </head>
 <body class="v3locked">
@@ -1042,6 +1046,14 @@ function pct(t){return pctOf(t)}
 function pushLog(tid,m){(S.logs[tid]=S.logs[tid]||[]).push({ts:new Date().toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),w:me().n,m})}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600)}
 const WEEKS=['日','一','二','三','四','五','六'];
+/* 今日/风险行必须把「什么时候」写出来：只写逾期天数不够，用户还得知道原定哪天。 */
+function dueTag(ds,time){
+ if(!ds)return '<span class="mini">无截止</span>';
+ const n=dayDiff(ds),hm=time?' '+esc(time):'';
+ if(n>0)return '<span class="tag red">逾期 '+n+' 天 · 原定 '+esc(String(ds).slice(5))+hm+'</span>';
+ if(n===0)return '<span class="tag">今天'+hm+'</span>';
+ return '<span class="tag">截止 '+esc(String(ds).slice(5))+hm+'</span>';
+}
 function fmtDue(t){if(!t.due)return '<span class="mini">无截止</span>';const d=dayDiff(t.due);
  if(d===0)return '今天'+(t.time?' '+t.time:'');if(d===-1)return '明天'+(t.time?' '+t.time:'');
  if(d>0)return '逾期'+d+'天';if(d<0)return (-d)+'天后';return t.due}
@@ -1091,7 +1103,7 @@ function trow(t,opt){const done=t.st==='done';const starOn=(S.starMap[S.me]||[])
  return '<div class="trow'+(done?' done':'')+(S.selTask===t.id?' sel':'')+'"><span class="bar '+ty+'"></span>'
  +'<button class="star'+(starOn?' on':'')+'" data-act="star" data-id="'+t.id+'" title="我关注（只有你自己看得到）">★</button>'
  +'<div class="body"><div class="t" data-act="open" data-id="'+t.id+'"><b title="'+esc(t.t)+'">'+esc(t.t)+'</b>'+(TYPE_CHIP[ty]||'')
- +riskTag(t)+(t.seen===false&&t.owner===S.me?'<span class="tag warn">新派</span>':'')+'</div>'
+ +((opt&&opt.when)?dueTag(t.due,t.time):riskTag(t))+(t.seen===false&&t.owner===S.me?'<span class="tag warn">新派</span>':'')+'</div>'
  +'<div class="meta"><span>'+U(t.owner).n+'</span>'
  +(t.cat?'<span>· '+esc(cat(t.cat)?cat(t.cat).n:'—')+'</span>':(t.dept?'<span>· 未分类</span>':''))
  +(t.rec?'<span>· '+esc(t.rec)+'</span>':'')
@@ -1223,37 +1235,138 @@ function mateCard(){
   +'<div data-act="goto-people" style="cursor:pointer">'+personRows(list,mates.map(u=>u.no),{showDept:true})+'</div>'
   +'<div class="mini" style="margin-top:8px">点整行走「部门 › 按人」；点人名直接只读看他的任务，不切身份、不改数据。</div></div>';
 }
+/* ===== 今日任务：任务/阶段口径 =====
+   一张周报任务会铺几十期，一条常规会有十几段；「今日」不能把它们全铺开。
+   所以按「系列」和「一次性任务」各收一行：
+   今天/逾期优先看阶段，阶段都无关时才看整期；一个系列只出一行，把逾期节点数写在 metas。 */
+function periodTagOf(t){
+ const p=String(t.id||'').split('_').slice(-1)[0]||'';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(p))return p.slice(5)+' 期';
+ if(/^\d{4}-\d{2}$/.test(p))return p.slice(5)+' 月期';
+ if(/^\d{4}$/.test(p))return p+' 年期';
+ return '';
+}
+function openLeafUnits(t){return leavesOf(t.id).filter(u=>u.kind==='stage'&&!uDone(u))}
+function seriesTodayEntry(g){
+ const insts=g.insts||[],open=insts.filter(t=>t.st!=='done');
+ if(!open.length)return null;
+ const unitInsts=open.filter(t=>leavesOf(t.id).some(u=>u.kind==='stage'));
+ if(unitInsts.length){
+  const over=[],today=[];
+  unitInsts.forEach(t=>openLeafUnits(t).forEach(u=>{
+   if(!u.due)return;
+   const n=dayDiff(u.due);
+   if(n>0)over.push({t,u});else if(n===0)today.push({t,u});
+  }));
+  const pick=over.slice().sort((a,b)=>dayDiff(b.u.due)-dayDiff(a.u.due)||String(a.u.due).localeCompare(String(b.u.due)))[0];
+  const pickT=today.slice().sort((a,b)=>(a.u.time||'99').localeCompare(b.u.time||'99')||(a.u.seq||0)-(b.u.seq||0))[0];
+  const chosen=pickT||pick;
+  if(!chosen)return null;
+  return {kind:'series',g,bucket:pickT?'today':'over',t:chosen.t,u:chosen.u,
+   count:over.length,countLabel:over.length+' 个节点逾期',overPeriods:new Set(over.map(x=>x.t.id)).size};
+ }
+ /* 没有阶段的周期（如部门周报）才按整期算，避免把没铺阶段的空期当逾期。 */
+ const plain=open.filter(t=>!leavesOf(t.id).some(u=>u.kind==='stage'));
+ const overP=plain.filter(t=>t.due&&dayDiff(t.due)>0).sort((a,b)=>String(a.due).localeCompare(String(b.due)));
+ const todayP=plain.filter(t=>t.due===D(0));
+ const doingP=plain.filter(t=>t.st==='doing'&&t.due&&dayDiff(t.due)<0&&(!t.start||dayDiff(t.start)<=0));
+ const chosen=overP[0]||todayP[0]||doingP[0];
+ if(!chosen)return null;
+ return {kind:'series',g,bucket:overP.length?'over':(todayP.length?'today':'doing'),t:chosen,u:null,
+  count:overP.length,countLabel:overP.length+' 期未结'};
+}
+function taskTodayEntry(t){
+ if(t.series||t.rec||t.st==='done'||t.st==='paused')return null;
+ if(t.due&&dayDiff(t.due)>0)return {kind:'task',bucket:'over',t,u:null};
+ if(t.due===D(0))return {kind:'task',bucket:'today',t,u:null};
+ if(t.st==='doing'&&(!t.start||dayDiff(t.start)<=0)&&(!t.due||dayDiff(t.due)<0))return {kind:'task',bucket:'doing',t,u:null};
+ if(t.start===D(0))return {kind:'task',bucket:'start',t,u:null};
+ return null;
+}
+function homeTodayEntries(){
+ const gs=seriesGroupsOf(S.me),out=[];
+ gs.forEach(g=>{const e=seriesTodayEntry(g);if(e)out.push(e)});
+ S.tasks.filter(t=>t.owner===S.me).forEach(t=>{if(t.series||t.rec)return;const e=taskTodayEntry(t);if(e)out.push(e)});
+ const w=e=>e.bucket==='over'?0:e.bucket==='today'?1:e.bucket==='doing'?2:3;
+ const d=e=>e.u?e.u.due:(e.t.due||'');
+ return out.sort((a,b)=>w(a)-w(b)||String(d(a)).localeCompare(String(d(b))));
+}
+function homeRow(e){
+ if(e.kind==='task')return trow(e.t,{when:true});
+ const g=e.g,t=e.t,u=e.u;
+ const period=periodTagOf(t);
+ const when=u?dueTag(u.due,u.time):dueTag(t.due,t.time);
+ const extra=e.count?((e.bucket==='today'||e.bucket==='doing')?'另有 ':'共 ')+e.countLabel:'';
+ const label=e.bucket==='over'?'逾期':(e.bucket==='today'?'今天':(e.bucket==='doing'?'进行中':(e.bucket==='soon'?'即将到期':'今天开始')));
+ return '<div class="trow" data-act="open" data-id="'+t.id+'">'
+  +'<span class="bar routine"></span>'
+  +'<div class="body"><div class="t">'
+  +'<b>'+esc(g.t)+'</b><span class="chip routine">常规</span>'
+  +(period?'<span class="tag">'+period+'</span>':'')+'<span class="tag '+(e.bucket==='over'?'red':'')+'">'+label+'</span>'
+  +'</div><div class="meta"><span>'+esc(U(t.owner).n)+'</span>'
+  +(u?'<span>· '+esc(u.t)+'</span>':'')
+  +'<span>'+when+'</span>'
+  +(extra?'<span style="color:#b45309">· '+extra+'</span>':'')
+  +(t.st==='paused'?'<span class="tag">已暂缓</span>':'')
+  +'</div></div><div class="right"><span class="mini">'+STATUS[t.st]+'</span></div></div>';
+}
+function seriesRiskEntry(g,rd){
+ const insts=g.insts||[],open=insts.filter(t=>t.st!=='done');
+ if(!open.length)return {};
+ const unitInsts=open.filter(t=>leavesOf(t.id).some(u=>u.kind==='stage'));
+ const units=[];
+ if(unitInsts.length)unitInsts.forEach(t=>openLeafUnits(t).forEach(u=>{if(u.due)units.push({t,u})}));
+ const over=units.filter(x=>dayDiff(x.u.due)>0).sort((a,b)=>dayDiff(b.u.due)-dayDiff(a.u.due)||String(a.u.due).localeCompare(String(b.u.due)));
+ const soon=units.filter(x=>untilDays(x.u.due)>0&&untilDays(x.u.due)<=rd)
+  .sort((a,b)=>String(a.u.due).localeCompare(String(b.u.due))||(a.u.time||'99').localeCompare(b.u.time||'99'));
+ if(over.length)return {over:{kind:'series',g,bucket:'over',t:over[0].t,u:over[0].u,count:over.length,countLabel:over.length+' 个节点逾期'},
+  soon:soon.length?{kind:'series',g,bucket:'soon',t:soon[0].t,u:soon[0].u}:null};
+ const plain=open.filter(t=>!leavesOf(t.id).some(u=>u.kind==='stage'));
+ const overP=plain.filter(t=>t.due&&dayDiff(t.due)>0).sort((a,b)=>String(a.due).localeCompare(String(b.due)));
+ const soonP=plain.filter(t=>t.due&&untilDays(t.due)>0&&untilDays(t.due)<=rd).sort((a,b)=>String(a.due).localeCompare(String(b.due)));
+ if(overP.length)return {over:{kind:'series',g,bucket:'over',t:overP[0],u:null,count:overP.length,countLabel:overP.length+' 期未结'},
+  soon:soonP.length?{kind:'series',g,bucket:'soon',t:soonP[0],u:null}:null};
+ return {soon:soonP.length?{kind:'series',g,bucket:'soon',t:soonP[0],u:null}:null};
+}
+function homeRiskEntries(rd){
+ const insert=(arr,e)=>{if(e)arr.push(e)};
+ const over=[],soon=[];
+ seriesGroupsOf(S.me).forEach(g=>{const r=seriesRiskEntry(g,rd);insert(over,r.over);insert(soon,r.soon)});
+ S.tasks.filter(t=>t.owner===S.me&&!t.series&&!t.rec&&t.st!=='done'&&t.st!=='paused').forEach(t=>{
+  if(t.due&&dayDiff(t.due)>0)over.push({kind:'task',bucket:'over',t,u:null});
+  else if(t.due&&untilDays(t.due)>0&&untilDays(t.due)<=rd)soon.push({kind:'task',bucket:'soon',t,u:null});
+ });
+ return {over,soon};
+}
 function homeMe(){
- const mine=myTasks(),act=mine.filter(t=>t.st!=='done');
+ const mine=myTasks(),act=mine.filter(t=>t.st!=='done'),stats=mineStats(mine);
  const rd=S.cfg.riskDays==null?3:S.cfg.riskDays;
- const overdue=act.filter(isOver).sort((a,b)=>dayDiff(b.due||D(0))-dayDiff(a.due||D(0)));
- const duetoday=act.filter(t=>!isOver(t)&&t.due===D(0));
- const doing=act.filter(t=>!isOver(t)&&t.due!==D(0)&&t.st==='doing');
- const rest=act.filter(t=>!isOver(t)&&t.due!==D(0)&&t.st!=='doing');
- const soon=act.filter(t=>t.due&&!isOver(t)&&untilDays(t.due)>=0&&untilDays(t.due)<=rd).sort((a,b)=>untilDays(a.due)-untilDays(b.due));
+ const entries=homeTodayEntries();
+ const risk=homeRiskEntries(rd);
  const wait=act.filter(t=>isStuck(t));
  const imp=act.filter(t=>(S.starMap[S.me]||[]).includes(t.id)).sort((a,b)=>(isOver(b)?1:0)-(isOver(a)?1:0));
  const dec=act.filter(t=>t.ass==='offered');
- const todayAll=[...overdue,...duetoday,...doing,...rest];
  const src=(t)=>t.by&&t.by!==S.me?'<span class="mini"> · 来自 '+esc(U(t.by).n)+'</span>':'';
  let h='';
  /* 1 重点：打了「重点」的，没结的都在这 */
  h+='<div class="card"><div class="card-h"><h2>重点</h2><span class="hint">我标了星、还没结的 · 共 '+imp.length+' 件 · 在台账点 ☆ 加入</span></div>'
   +'<div class="tlist">'+(imp.slice(0,6).map(t=>trow(t,{meta:(x)=>src(x)})).join('')||'<div class="mini" style="padding:6px 2px">手上没有标星的事 · 在台账里点任务开头的 ☆</div>')+'</div></div>';
- /* 2 今日任务：自己的 + 别人给的，按「逾期 → 今天到期 → 进行中 → 其余」排 */
- const show=S.todayOpen?todayAll:todayAll.slice(0,8);
- h+='<div class="card"><div class="card-h"><h2>今日任务</h2><span class="hint">自己的 + 别人给你的 · 按逾期 → 今天到期 → 进行中排</span><div class="spacer"></div><span class="mini">在办 '+act.length+' 件</span></div>'
+ /* 2 今日任务：只显示今天要动的，不把未来期提前占位；
+    常规按「今天到期的阶段 / 最早逾期节点」归一行，不在首页铺几十条同名期。 */
+ const show=S.todayOpen?entries:entries.slice(0,8);
+ const todayN=entries.filter(e=>e.bucket==='today').length,overN=entries.filter(e=>e.bucket==='over').length;
+ h+='<div class="card"><div class="card-h"><h2>今日任务</h2><span class="hint">今天到期 · 逾期未结 · 已开工进行中；常规按阶段，未来任务不提前占位</span><div class="spacer"></div><span class="mini">今日 '+todayN+' 项 · 逾期 '+overN+' 项 · 在办 '+stats.act+' 件</span></div>'
   +(dec.length?'<div class="mini" style="padding:2px 2px 0;color:#4338ca;font-weight:600">别人交给你、等你表态 '+dec.length+' 件</div><div style="padding:4px 0 2px">'+dec.map(t=>'<div class="decision"><div style="flex:1;min-width:180px"><b>'+esc(t.t)+'</b> <span class="mini">'+esc(U(t.by).n)+' → 你 · 建议截止 '+esc(t.due||'—')+'</span></div><button class="btn sm primary" data-act="accept" data-id="'+t.id+'">接收</button><button class="btn sm" data-act="reject" data-id="'+t.id+'">婉拒</button></div>').join('')+'</div>':'')
-  +'<div class="tlist">'+(show.map(t=>trow(t,{meta:(x)=>src(x)})).join('')||'<div class="mini" style="padding:6px 2px">今天没有要办的事</div>')+'</div>'
-  +(todayAll.length>8?'<div class="fold" data-act="fold-today" style="margin-top:8px">'+(S.todayOpen?'收起 ▴':'还有 '+(todayAll.length-8)+' 条 ▾')+'</div>':'')+'</div>';
- /* 3 风险预警 */
- h+='<div class="card"><div class="card-h"><h2>风险预警</h2><span class="hint">逾期 '+overdue.length+' · '+rd+' 天内到期 '+soon.length+'</span><div class="spacer"></div>'
+  +'<div class="tlist">'+(show.map(e=>homeRow(e)).join('')||'<div class="mini" style="padding:6px 2px">今天没有要办的事</div>')+'</div>'
+  +(entries.length>8?'<div class="fold" data-act="fold-today" style="margin-top:8px">'+(S.todayOpen?'收起 ▴':'还有 '+(entries.length-8)+' 项 ▾')+'</div>':'')+'</div>';
+ /* 3 风险预警：按任务/系列算条数，按节点算严重度；别把 41 个逾期节点铺成 41 行。 */
+ const overCnt=risk.over.length,soonCnt=risk.soon.length;
+ h+='<div class="card"><div class="card-h"><h2>风险预警</h2><span class="hint">逾期 '+overCnt+' 个任务/系列 · '+rd+' 天内到期 '+soonCnt+' 项</span><div class="spacer"></div>'
   +'<span class="mini">提前</span><select class="qst" data-act="risk-days" style="padding:2px 6px;font-size:11.5px">'+[1,2,3,5,7,14].map(d=>'<option value="'+d+'"'+(d===rd?' selected':'')+'>'+d+' 天</option>').join('')+'</select></div>'
-  +(overdue.length?'<div class="mini" style="padding:2px 2px 0;color:#dc2626;font-weight:600">已经逾期 '+overdue.length+' 条</div><div class="tlist">'+overdue.slice(0,3).map(t=>trow(t)).join('')+'</div>'
-   +(overdue.length>3?'<div class="mini" style="padding:4px 2px 0;color:#94a3b8">还有 '+(overdue.length-3)+' 条逾期，去「我的工作」按逾期筛</div>':''):'')
-  +(soon.length?'<div class="mini" style="padding:8px 2px 0;color:#b45309;font-weight:600">'+rd+' 天内到期</div><div class="tlist">'+soon.slice(0,6).map(t=>trow(t)).join('')+'</div>':'')
- 
-  +((overdue.length||soon.length||wait.length)?'':'<div class="mini" style="padding:6px 2px">没有逾期，也没有 '+rd+' 天内到期的活。</div>')+'</div>';
+  +(overCnt?'<div class="mini" style="padding:2px 2px 0;color:#dc2626;font-weight:600">已经逾期 '+overCnt+' 个任务/系列</div><div class="tlist">'+risk.over.slice(0,3).map(e=>homeRow(e)).join('')+'</div>'
+   +(overCnt>3?'<div class="mini" style="padding:4px 2px 0;color:#94a3b8">还有 '+(overCnt-3)+' 个在「我的工作」按逾期筛</div>':''):'')
+  +(soonCnt?'<div class="mini" style="padding:8px 2px 0;color:#b45309;font-weight:600">'+rd+' 天内到期</div><div class="tlist">'+risk.soon.slice(0,6).map(e=>homeRow(e)).join('')+'</div>':'')
+  +((overCnt||soonCnt||wait.length)?'':'<div class="mini" style="padding:6px 2px">没有逾期，也没有 '+rd+' 天内到期的活。</div>')+'</div>';
  /* 4 任务跟踪：我派出去的 + 我是知情人的 */
  const pub=S.tasks.filter(t=>t.by===S.me&&t.owner!==S.me&&t.st!=='done');
  const pubRisk=pub.filter(t=>t.ass==='offered'||isOver(t)||isStuck(t)).sort((a,b)=>(isOver(b)?1:0)-(isOver(a)?1:0)||dayDiff(b.due||D(0))-dayDiff(a.due||D(0)));
@@ -1387,15 +1500,27 @@ function seriesGroupsOf(owner, pool){
  });
  return out;
 }
-/* 系列当前那一期：优先服务端标的当期，其次最早未完成，最后第一期 */
+/* 系列当前那一期：服务端按 planDate 标的当期优先；当期已完成时，v3.js 会把它退到
+   最早未结的一期。最后才兜底首期。不要再拿「最早未完成」无条件覆盖当期，
+   否则月薪会从 11 月期跳到 8 月期，今天到期的阶段也跟着从首页消失。 */
 function serCurOf(g){
  const insts=g.insts||[],f=insts[0]||{};
- const next=insts.filter(t=>t.st!=='done').sort((x,y)=>(x.due||'').localeCompare(y.due||''))[0];
- return insts.find(t=>t.serCur)||next||f;
+ return insts.find(t=>t.serCur)||serNextOf(g)||f;
 }
 function serNextOf(g){
  const insts=g.insts||[];
  return insts.filter(t=>t.st!=='done').sort((x,y)=>(x.due||'').localeCompare(y.due||''))[0]||insts[0]||{};
+}
+/* 系列「最早欠着」要看阶段：月度薪酬的期截止 09-16，但第一段 08-21 就逾期了。
+   卡片上写期截止会让人以为还有半个月，写最早节点才是今天该看到的日期。 */
+function serEarliestDue(g){
+ let best='';
+ (g.insts||[]).filter(t=>t.st!=='done').forEach(t=>{
+  const ls=leavesOf(t.id).filter(u=>u.kind==='stage'&&!uDone(u)&&u.due);
+  if(ls.length)ls.forEach(u=>{if(!best||u.due<best)best=u.due});
+  else if(t.due&&(!best||t.due<best))best=t.due;
+ });
+ return best;
 }
 function mineStats(list){
  const ym=D(0).slice(0,7),own=mineOwner(),gs=seriesGroupsOf(own);
@@ -1403,9 +1528,12 @@ function mineStats(list){
     否则当期已完成、后面还有几十期时，汇总会显示「在办 0、逾期 0」，和卡片上的欠着打架 */
  const plain=list.filter(t=>!t.rec),act=plain.filter(t=>t.st!=='done');
  const sAct=gs.filter(g=>g.insts.some(t=>t.st!=='done'));
- const sOver=gs.filter(g=>{const n=serNextOf(g);return n&&n.due&&isOver(n)});
- let total=plain.length,doneN=plain.filter(t=>t.st==='done').length;
- gs.forEach(g=>{total+=g.insts.length;doneN+=g.insts.filter(t=>t.st==='done').length});
+ const sOver=gs.filter(g=>{const d=serEarliestDue(g);return d&&dayDiff(d)>0});
+ /* 达成率只算「已经到期」的期/任务：未来几十期还没到，不能拿来拉低分母。 */
+ const dueOf=t=>t.due&&dayDiff(t.due)>=0;
+ let total=0,doneN=0;
+ plain.filter(dueOf).forEach(t=>{total++;if(t.st==='done')doneN++});
+ gs.forEach(g=>g.insts.filter(dueOf).forEach(t=>{total++;if(t.st==='done')doneN++}));
  return {act:act.length+sAct.length,over:act.filter(isOver).length+sOver.length,wait:act.filter(t=>isStuck(t)).length,
   done:list.filter(t=>t.st==='done').length,
   month:list.filter(t=>t.st==='done'&&(t.doneAt||'').slice(0,7)===ym).length,
@@ -1552,18 +1680,20 @@ function lrow(t,opt){
 /* 周期系列一行 = 一件事，展开才看各期 */
 function seriesRow(g){
  const insts=g.insts||[],f=insts[0]||{},done=insts.filter(t=>t.st==='done').length;
- const next=serNextOf(g);
+ const due=insts.filter(t=>t.due&&dayDiff(t.due)>=0),dueDone=due.filter(t=>t.st==='done').length;
  const cur=serCurOf(g);
- const rate=insts.length?Math.round(done/insts.length*100):0;
- const late=next&&next.due&&dayDiff(next.due)>0;
+ const earliest=serEarliestDue(g);
+ const rate=due.length?Math.round(dueDone/due.length*100):(done?'100':'0');
+ const late=earliest&&dayDiff(earliest)>0;
  const cat=f.cat?rootOf(f.cat):'';
+ const curLabel=cur&&cur.due?(g.curFallback?'最早未结 ':(cur.st==='done'?'最近一期 ':'当期 '))+esc(String(cur.due).slice(5)):'还没铺期';
  return '<div class="ser-card" data-act="'+(cur?'open':'')+'" data-id="'+(cur?cur.id:'')+'"'+(cur?' title="打开当期；各期在日历里看"':'')+'>'
   +'<div><div class="ser-c-title"><b>'+esc(g.t)+'</b><span class="tag">'+esc(g.freq||'每月')+'</span>'
   +(g.steps&&g.steps.length?'<span class="tag" title="这个系列每期默认带 '+g.steps.length+' 段">模板 '+g.steps.length+' 段</span>':'')
   +(f.imp?'<span class="tag hot">重点</span>':'')+'</div>'
-  +'<div class="ser-c-sub">'+(insts.length?insts.length+' 期 · 当期 '+(cur&&cur.due?esc(String(cur.due).slice(5)):'—')+' · 点开当期':'还没铺期')+(cat?' · '+esc(cat):'')+'</div></div>'
-  +'<div class="ser-c-progress"><div class="ser-c-num"><span><b>'+done+'</b> / '+insts.length+' 期</span><span>'+rate+'%</span></div><span class="pbar"><i style="width:'+rate+'%"></i></span></div>'
-  +'<div class="ser-c-next">'+(next&&next.due?(late?'<b>欠着 '+esc(String(next.due).slice(5))+'</b>':'<b class="ok">下一期 '+esc(String(next.due).slice(5))+'</b>'):'<b class="ok">全部完成</b>')+'<span>'+(late?'最早欠着':'下一节点')+'</span></div></div>';
+  +'<div class="ser-c-sub">'+(insts.length?'<b>'+curLabel+'</b> · 已到期 '+due.length+' 期 · 完成 '+done+' 期'+(late?' · 先补最早欠着':'')+(cat?' · '+esc(cat):''):'还没铺期')+'</div></div>'
+  +'<div class="ser-c-progress"><div class="ser-c-num"><span><b>'+dueDone+'</b> / '+due.length+' 期</span><span>'+rate+'%</span></div><span class="pbar"><i style="width:'+rate+'%"></i></span></div>'
+  +'<div class="ser-c-next">'+(earliest?(late?'<b>欠着 '+esc(String(earliest).slice(5))+'</b>':'<b class="ok">下一节点 '+esc(String(earliest).slice(5))+'</b>'):'<b class="ok">全部完成</b>')+'<span>'+(late?'最早欠着':'下一节点')+'</span></div></div>';
 }
 function tblHeadSer(){return '<div class="tbl-h"><span>周期任务</span><span>挂在哪</span><span>负责人</span><span>做到第几期</span><span>下一个节点</span></div>'}
 /* 专项一行 = 一件事，段进度和卡点写在行里 */
@@ -1698,14 +1828,16 @@ function mountStPop(){let host=$('#stpopHost');
  left=Math.max(8,Math.min(left,window.innerWidth-mw-8));
  m.style.left=left+'px';m.style.top=top+'px'}
 /* 日历共用：同一渲染函数，只有 workdayOnly / filter 不同 */
-function urow(e){const u=e.u,t=e.t,ok=uDone(u),ro=hasKids(u);
+function urow(e){const u=e.u,t=e.t,ok=uDone(u),ro=hasKids(u),canU=canEdit(t)||uOwner(u)===S.me;
+ const stc=ok?'done':(u.exec==='doing'?'doing':(u.exec==='paused'?'paused':''));
  return '<div class="trow'+(ok?' done':'')+'"><span class="bar '+typeOf(t)+'"></span>'
- +'<div class="body"><div class="t"><span class="cst '+(ok?'done':(t.st==='doing'?'doing':(t.st==='paused'?'paused':'')))+((canEdit(t)&&!ro)?'':' lock')+'" data-act="'+(ro?'u-st':'cal-st')+'" data-id="'+t.id+'" title="'+(ro?'派生段只读，勾最下面那层':(canEdit(t)?'点一下＝改状态（待开展 / 进行中 / 暂缓 / 已完成）':'只有执行人 '+esc(U(uOwner(u)).n)+' 或本部门主管能改'))+'"></span><b>'+esc(u.t)+'</b>'
+ +'<div class="body"><div class="t"><span class="cst '+stc+((canU&&!ro)?'':' lock')+'" data-act="u-st" data-id="'+u.id+'" title="'+(ro?'派生段只读，勾最下面那层':(canU?'点一下＝完成／取消这一段':'这一段由 '+esc(U(uOwner(u)).n)+' 负责'))+'"></span><b data-act="open" data-id="'+t.id+'" style="cursor:pointer">'+esc(u.t)+'</b>'
  +(u.parent?'<span class="tag">子段</span>':'')+(u.time?'<span class="tag">'+esc(u.time)+'</span>':'')+(ro?'<span class="tag" title="有子段的段只读，勾最下面那层">派生只读</span>':'')
+ +(!ok&&u.due&&dayDiff(u.due)>0?'<span class="tag red">逾期 '+dayDiff(u.due)+' 天</span>':'')
  +'<span class="mini" style="margin-left:6px">'+esc(t.t)+'</span></div>'
  +'<div class="meta"><span>'+esc(U(uOwner(u)).n)+'</span>'+(u.owner?'':'<span class="mini">· 跟随</span>')
  +(u.dispatch&&u.dispatch!=='none'?'<span class="mini">· '+DISP_N[u.dispatch]+'</span>':'')
- +'<span>· '+esc(u.due||'')+'</span>'+(u.parent?'<span class="mini">· 挂在「'+esc(uById(u.parent).t)+'」下</span>':'')+'</div></div></div>'}
+ +'<span>'+dueTag(u.due,u.time)+'</span>'+(u.parent?'<span class="mini">· 挂在「'+esc(uById(u.parent).t)+'」下</span>':'')+'</div></div></div>'}
 function calHtml(list,opt){
  let h='<div class="cal-head"><div class="spacer"></div><button class="btn sm" data-act="mon" data-v="-1">◀</button><span class="m">'+S.mon[0]+' 年 '+(S.mon[1]+1)+' 月</span><button class="btn sm" data-act="mon" data-v="1">▶</button><button class="btn sm" data-act="mon" data-v="0">回本月</button><span class="mini">'+list.length+' 条</span><button class="btn sm primary" data-act="cal-add" data-d="'+D(0)+'">＋ 在这天新建</button></div>';
  const[y,m]=S.mon;const first=new Date(y,m,1);const startOff=(first.getDay()+6)%7;const cells=Math.ceil((startOff+new Date(y,m+1,0).getDate())/7)*7;
@@ -1720,10 +1852,13 @@ function calHtml(list,opt){
   h+='<div class="cell'+(out?' out':'')+((wknd&&!out)?' weekend':'')+(hide&&!out?' hide-wk':'')+(ds===D(0)?' today':'')+(ds===S.selDay?' sel':'')+'" data-act="pick-day" data-d="'+ds+'"><span class="num">'+(out?'':d.getDate())+'</span>'
   +(out?'':'<button class="cell-add" data-act="cal-add" data-d="'+ds+'" title="在这天新建任务">＋</button>')
   +items.slice(0,5).map(e=>{const t=e.task,u=e.unit;const ok=u?uDone(u):(t.st==='done');
+    const stc=u?(ok?'done':(u.exec==='doing'?'doing':(u.exec==='paused'?'paused':''))):(ok?'done':(t.st==='doing'?'doing':(t.st==='paused'?'paused':'')));
+    const canU=u?(canEdit(t)||uOwner(u)===S.me):canEdit(t);
     const lab=u?(esc(u.t)+(u.time?'<span class="rec" style="font-size:10px;margin-left:4px;color:#64748b">'+esc(u.time)+'</span>':'')):esc(t.t);
     const who=u?U(uOwner(u)).n:U(t.owner).n;
-    return '<div class="cal-chip '+typeOf(t)+(ok?' done':'')+(!ok&&t.st==='doing'?' st-doing':'')+(!ok&&t.st==='paused'?' st-paused':'')+((u?u.due:t.due)&&dayDiff(u?u.due:t.due)>0&&!ok?' overdue':'')+'" title="'+esc(t.t)+' · '+esc(who)+'">'
-     +'<span class="cst '+(ok?'done':(t.st==='doing'?'doing':(t.st==='paused'?'paused':'')))+(canEdit(t)?'':' lock')+'" data-act="cal-st" data-id="'+t.id+'" title="'+(canEdit(t)?'点一下＝改状态（待开展 / 进行中 / 暂缓 / 已完成）':'只有执行人 '+esc(who)+' 或本部门主管能改')+'"></span>'
+    const when=u?u.due:t.due;
+    return '<div class="cal-chip '+typeOf(t)+(ok?' done':'')+(!ok&&stc==='doing'?' st-doing':'')+(!ok&&stc==='paused'?' st-paused':'')+(when&&dayDiff(when)>0&&!ok?' overdue':'')+'" title="'+(u?esc(u.t)+' · '+esc(t.t):esc(t.t))+' · '+esc(who)+'">'
+     +'<span class="cst '+stc+(canU?'':' lock')+'" data-act="'+(u?'u-st':'cal-st')+'" data-id="'+(u?u.id:t.id)+'" title="'+(u?(hasKids(u)?'派生段只读，勾最下面那层':(canU?'点一下＝完成／取消这一段':'这一段由 '+esc(who)+' 负责')):(canU?'点一下＝改状态（待开展 / 进行中 / 暂缓 / 已完成）':'只有执行人 '+esc(who)+' 或本部门主管能改'))+'"></span>'
      +'<span class="lbl" data-act="open" data-id="'+t.id+'">'+lab+'</span>'+(t.rec?'<span class="rec" title="常规 · '+t.rec+'">↻</span>':'')
      +'</div>'}).join('')
   +(items.length>5?'<div class="mini">+'+(items.length-5)+' 条</div>':'')+'</div>';
@@ -1734,9 +1869,9 @@ function calHtml(list,opt){
   if(t.due===S.selDay&&!segInfo(t).hasStage)return [{t,u:null}];
   return []});
  const dayT=dayE;
- h+='<div class="card-h" style="margin-top:12px"><h2>'+S.selDay.slice(5)+' 的清单</h2><span class="hint">'+(dayT.length?dayT.length+' 条':'空')+' · 点前面的圆点＝改状态（待开展 / 进行中 / 暂缓 / 已完成；常规任务选完成会自动排下期）· 点标题开抽屉看全貌</span>'
+ h+='<div class="card-h" style="margin-top:12px"><h2>'+S.selDay.slice(5)+' 的清单</h2><span class="hint">'+(dayT.length?dayT.length+' 条':'空')+' · 圆点：阶段＝完成／取消，普通任务＝改状态（待开展 / 进行中 / 暂缓 / 已完成）· 点标题开抽屉看全貌</span>'
  +'<div class="spacer"></div><button class="btn sm" data-act="cal-add" data-d="'+S.selDay+'">＋ 这天建一条</button></div><div class="tlist">'+(dayE.map(e=>e.u?urow(e):trow(e.t)).join('')||'<div class="empty">这天没有安排 · 点右上「＋ 这天建一条」直接建</div>')+'</div>';
- h+='<div class="cal-legend"><span class="mini">条目左边框＝展示标签（由「挂在哪 / 拆法 / 节奏」推出来，数据里不存这个字段）：</span><span><i class="chip dept" style="padding:1px 5px">临时</i>临时任务·不重复</span><span><i class="chip routine" style="padding:1px 5px">常规</i>节奏=周期（记在哪本账都算）</span><span><i class="chip special" style="padding:1px 5px">专项</i>拆成了阶段</span><span><i class="chip assign" style="padding:1px 5px">协作</i>指派/转交</span><span><i class="chip temp" style="padding:1px 5px">临时</i>我的事项</span><span class="mini">格子右上「＋」＝在这天建一条 · 条目左侧圆点＝点开改状态</span><span class="mini">'+(opt.workdayOnly?'「日历」按工作日口径（周末不显示）；部门范围周末照常。':'「'+curDept()+'」周末照常显示（部门口径）。')+'</span></div>';
+ h+='<div class="cal-legend"><span class="mini">条目左边框＝展示标签（由「挂在哪 / 拆法 / 节奏」推出来，数据里不存这个字段）：</span><span><i class="chip dept" style="padding:1px 5px">临时</i>临时任务·不重复</span><span><i class="chip routine" style="padding:1px 5px">常规</i>节奏=周期（记在哪本账都算）</span><span><i class="chip special" style="padding:1px 5px">专项</i>拆成了阶段</span><span><i class="chip assign" style="padding:1px 5px">协作</i>指派/转交</span><span><i class="chip temp" style="padding:1px 5px">临时</i>我的事项</span><span class="mini">格子右上「＋」＝在这天建一条 · 阶段圆点＝完成／取消这一段 · 普通任务圆点＝改状态</span><span class="mini">'+(opt.workdayOnly?'「日历」按工作日口径（周末不显示）；部门范围周末照常。':'「'+curDept()+'」周末照常显示（部门口径）。')+'</span></div>';
  return h;
 }
 /* ================= 视图：部门 ================= */
@@ -2644,7 +2779,7 @@ function deptsOk(){const d=myDepts();return d.length===0?true:d.indexOf(S.scope.
 function menuHtml(){
  const u=me();
  return '<div class="mh"><b>'+u.n+'</b>'+roleName(u.no)+' · '+u.dept+'（'+u.no+'）<br>当前范围：'+RNG_NAME[curRng()]+' · 可切 '+scopesOf().map(k=>RNG_NAME[k]).join(' / ')+'</div>'
- +(V3DEMO?'<label class="mini">切换身份（原型演示用）</label><select data-act="who">'+Object.values(S.users).map(x=>'<option value="'+x.no+'"'+(x.no===S.me?' selected':'')+'>'+x.n+' · '+x.dept+(x.role==='lead'?'（主管）':x.role==='admin'?'（admin）':hasReports(x.no)?'（组长）':'')+'</option>').join('')+'</select>':'')
+ +(V3DEMO?'<label class="mini">快速切用户（真实会话）</label><select data-act="who">'+Object.values(S.users).map(x=>'<option value="'+x.no+'"'+(x.no===S.me?' selected':'')+'>'+x.n+' · '+x.dept+(x.role==='lead'?'（主管）':x.role==='admin'?'（admin）':hasReports(x.no)?'（组长）':'')+'</option>').join('')+'</select>':'')
  +'<label class="mini">默认落地页</label><select data-act="home"><option value="home"'+(u.home==='home'?' selected':'')+'>今日（默认）</option><option value="mine"'+(u.home==='mine'?' selected':'')+'>我的工作</option><option value="cal"'+(u.home==='cal'?' selected':'')+'>日历</option><option value="dept"'+(u.home==='dept'?' selected':'')+'>部门</option><option value="admin"'+(u.home==='admin'?' selected':'')+'>管理</option></select>'
  +'<button data-act="go-admin">打开管理页</button>'
  +'<button data-act="go-report">写工作报告</button>'
@@ -2953,7 +3088,8 @@ document.addEventListener('change',e=>{const el=e.target.closest('[data-act]');i
  if(a==='u-own'){const u=uById(id);if(!u)return;const t=T(u.task);if(!t)return;
   if(!(canEdit(t)||manage)){el.value=u.owner||'';return toast('只有执行人或主管能改这一段的人')}
   u.owner=el.value;pushLog(t.id,'段「'+u.t+'」派人：'+(el.value?U(el.value).n:'跟随上级'));save();render();return}
- if(a==='who'){if(!V3DEMO)return;S.me=el.value;const u=U(S.me);S.scope.dept=(u.dept==='公司'?'行政':u.dept);S.scope.rng='me';S.view=u.home||'home';S.selCat='';S.f={q:'',scope:'',shape:'',collab:'',st:'',who:'',imp:false,star:false,pub:false,late:false,over:false};save();render();$('#menu').classList.remove('show');$('#menu').innerHTML=menuHtml();toast('已切换为 '+u.n);return}
+ if(a==='who'){if(!V3DEMO)return;return demoSwitch(el.value)}
+ if(a==='test-who'){if(!V3DEMO){return}return demoSwitch(el.value)}
  if(a==='home'){U(S.me).home=el.value;save();toast('默认落地页已保存');return}
  if(a==='f-scope'){S.f.scope=el.value;return render()}
  if(a==='f-shape'){S.f.shape=el.value;return render()}
@@ -3047,6 +3183,29 @@ function autoDraft(scope){
  S.draftNames=names;S.draftIsMe=isMe;$('#modalWrap').classList.add('show');
 }
 
+/* 仅 dev/演示：真实换 cookie 会话，而不是只改前端 S.me（后者看到的还是原账号的数据）。 */
+async function demoSwitch(no){
+ if(!V3DEMO)return;
+ try{
+  const r=await fetch('/api/v3/demo-login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({no})});
+  const j=await r.json().catch(()=>({}));
+  if(!j.ok){toast(j.msg||'切换失败');return}
+  const menu=$('#menu');if(menu){menu.classList.remove('show');menu.innerHTML=''}
+  await v3Boot();
+  toast('已切换为 '+((S.users[S.me]||{}).n||S.me));
+ }catch(e){toast('切换失败：'+e.message)}
+}
+function ensureTestBar(){
+ const old=document.getElementById('v3testbar');
+ if(!V3DEMO){if(old)old.remove();return}
+ if(!S||!S.users)return;
+ let bar=old;
+ if(!bar){bar=document.createElement('div');bar.id='v3testbar';bar.className='testbar';document.body.appendChild(bar)}
+ const users=Object.values(S.users).slice().sort((a,b)=>String(a.dept).localeCompare(String(b.dept))||String(a.n).localeCompare(String(b.n)));
+ bar.innerHTML='<span class="tb">测试模式</span><span class="mini">快速切用户（真实会话）</span>'
+  +'<select data-act="test-who" title="切换后会重新拉这个账号的数据">'+users.map(u=>'<option value="'+u.no+'"'+(u.no===S.me?' selected':'')+'>'+esc(u.n)+' · '+esc(u.dept||'')+'（'+u.no+'）</option>').join('')+'</select>'
+  +'<span class="mini">生产不显示</span>';
+}
 /* ================= v3 真库接入（beta） ================= */
 function v3Toast(m){try{toast(m)}catch(e){console.log(m)}}
 function v3Badge(t){const b=document.getElementById('v3badge');if(b)b.textContent=t}
@@ -3057,7 +3216,7 @@ async function v3Boot(){
   const j=await r.json();
   if(!r.ok||!j.ok){v3Badge('连接失败');v3Toast(j.msg||'拉取真库失败：'+r.status);return}
   S=j.S;S.v3=true;V3REV=j.rev;V3ON=true;V3DEMO=!!j.demo;document.body.classList.remove('v3locked');
-  v3Badge('已接真库 · rev '+V3REV);
+  v3Badge('已接真库 · rev '+V3REV);ensureTestBar();
   render();
   try{v3Toast('已接 Cadence 真库：'+S.tasks.length+' 条任务')}catch(e){}
  }catch(e){document.body.classList.remove('v3locked');v3Badge('离线');}

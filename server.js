@@ -2230,6 +2230,25 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    /* 仅演示/dev 环境开放的快速切用户：测试要能真实切会话，不能只改前端 S.me。
+       生产没有 CADENCE_DEMO=1 时这条路由固定 404，页面上也不会出现入口。 */
+    if (p === '/api/v3/demo-login' && req.method === 'POST') {
+      if (process.env.CADENCE_DEMO !== '1') return sendJSON(res, 404, { ok: false, msg: 'not found' });
+      const b = await readBody(req);
+      const no = String(b.no || '').trim();
+      const emp = getEmp(no);
+      if (!emp) return sendJSON(res, 200, { ok: false, msg: '演示库里没有这个工号' });
+      ensureCred(no);
+      const sid = createSession(no, ip, req.headers['user-agent']);
+      res.setHeader('Set-Cookie', sidCookie(sid, Math.floor(SID_ABS_MS / 1000)));
+      logOp(no, 'demo-login', '', ip);
+      return sendJSON(res, 200, {
+        ok: true,
+        me: { no: emp.no, name: emp.name, role: emp.role, dept: emp.dept, mgrNo: emp.mgr_no || null },
+        admin: false
+      });
+    }
+
     /* ---- 以下全部要求有效会话；身份只认 cookie，不再信任请求里的 me ---- */
     const sid = cookieOf(req, 'sid');
     const sess = readSession(sid);

@@ -82,7 +82,7 @@ function buildState(ctx) {
       owner: t.ownerNo, assignee: t.assigneeNo || '', by: t.publisherNo || t.ownerNo,
       dept: (emp[t.assigneeNo] || {}).dept || '',
       cat: t.cat2 || t.cat1 || '',
-      st: t.status, start: t.start || '', due: t.end || '',
+      st: t.status, start: t.start || '', due: t.end || '', plan: t.planDate || '',
       doneAt: t.doneAt || '', createdAt: t.createdAt || '',
       rec, rmode: 'chain',
       imp: !!t.imp, pri: Number(t.urg) >= 2 ? '高' : (Number(t.urg) === 0 && t.urg != null ? '低' : '中'),
@@ -140,9 +140,25 @@ function buildState(ctx) {
   });
   groups.forEach((rows, rid) => {
     const sid = 'ser_' + rid;
-    const cur = rows.find(r => r.start && r.end && r.start <= today && today <= r.end)
-      || rows.filter(r => r.start && r.start <= today).sort((a, b) => String(b.start).localeCompare(String(a.start)))[0]
-      || rows.slice().sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')))[0];
+    /* 「当期」不是日历上的今天，而是「这一系列还欠着的最早一期」。
+       旧写法拿 start<=today<=end 找，但 routine 的 start 存的是计划完成日（end 常为空），
+       会把已经做完的 11-30 期当当期，同时期系列里 07-31 的欠账被藏起来。 */
+    const cycle = (ruleMeta.get(rid) || {}).cycle || '';
+    const at = r => {
+      const p = String(r.id || '').split('_').slice(-1)[0] || '';
+      /* 周/日的实例 id 本身就是周期锚点（2026-12-07）；月/年的 planDate 是本次周期起点。
+         不能一律用 start/due：周报的 start 存的是本周截止（12-11），会把 12-07 这一周漏掉。 */
+      if ((cycle === 'week' || cycle === 'day') && /^\d{4}-\d{2}-\d{2}$/.test(p)) return p;
+      return String(r.planDate || r.start || r.end || '');
+    };
+    const open = rows.filter(r => r.status !== 'done').sort((a, b) => at(a).localeCompare(at(b)));
+    const past = rows.filter(r => at(r) && at(r) <= today).sort((a, b) => at(a).localeCompare(at(b)));
+    const current = past[past.length - 1];
+    const openPast = open.filter(r => at(r) && at(r) <= today);
+    /* 当期仍按日期切（月薪 11 月期就是 11 月期），但当期已做完时要退到最早的欠账，
+       否则周报会拿已完成的 11-30 期当「当期」，把 07-31 的欠账藏掉。 */
+    const cur = (current && current.status !== 'done') ? current
+      : (openPast[0] || current || open[0] || rows.slice().sort((a, b) => at(a).localeCompare(at(b)))[0]);
     rows.forEach(r => {
       const t = tasks.find(x => x.id === r.id);
       if (t) { t.series = sid; t.ser = sid; t.serCur = r.id === cur.id ? 1 : 0; }
@@ -154,6 +170,7 @@ function buildState(ctx) {
       cycle: (ruleMeta.get(rid) || {}).cycle || '',
       policy: (ruleMeta.get(rid) || {}).policy || 'prev',
       steps: ruleSteps.get(rid) || [],
+      curFallback: !!(current && cur.id !== current.id),
       n: rows.length, done: rows.filter(r => r.status === 'done').length
     });
   });

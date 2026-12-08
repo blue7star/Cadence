@@ -574,6 +574,47 @@ async function main() {
       JSON.stringify(liuRule.pol), {tier:'T1',inv:null,feat:'routine'});
     await js(`document.querySelector('#drawer [data-act="close-drawer"]')?.click(); 'ok'`);
 
+    /* 今日口径：未来才开始的活不能提前占位；常规按阶段取今天/逾期，且把时间写出来。 */
+    await js(`S.view='home';S.scope.rng='me';render();'ok'`);
+    await sleep(400);
+    const todayStr = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const todayProbe = await js(`(function(){
+      const ents=homeTodayEntries();
+      const annual=ents.some(e=>e.t&&e.t.t==='27年年假数据刷新');
+      return {annual,entries:ents.map(e=>({b:e.bucket,g:e.g&&e.g.t,u:e.u&&e.u.t,due:e.u?e.u.due:(e.t&&e.t.due)}))
+        ,text:(document.querySelector('#view')||{}).innerText.replace(/\\s+/g,' ')};
+    })()`);
+    check('v3 今日：未来任务不提前占位，常规按阶段取今天',
+      !todayProbe.annual && todayProbe.entries.some(e=>e.u==='跟进部门AI评分结果并核算绩效'&&e.due===todayStr) &&
+      todayProbe.text.includes('今天 09:30') && !todayProbe.text.includes('2027-01-04'),
+      JSON.stringify(todayProbe.entries), {tier:'T1',inv:null,feat:'today'});
+    const serProbe = await js(`(function(){
+      const g=seriesGroupsOf(S.me).find(x=>x.t==='部门周报');
+      if(!g)return {err:'no series'};
+      const cur=S.tasks.find(t=>t.series===g.id&&t.serCur);
+      return {cur:cur&&{id:cur.id,st:cur.st,due:cur.due},earliest:serEarliestDue(g)};
+    })()`);
+    check('v3 周期：当期选未完成的一期，不再拿已完成期当当期',
+      !serProbe.err && serProbe.cur && serProbe.cur.st!=='done' && /\d{4}-\d{2}-\d{2}/.test(serProbe.cur.id),
+      JSON.stringify(serProbe), {tier:'T1',inv:null,feat:'routine'});
+
+    /* 日历：阶段圆点绑阶段 id，点一下只改这一段；标题能打开父任务详情。 */
+    await js(`S.view='cal';S.mon=[2026,11];S.selDay='2026-12-08';render();'ok'`);
+    await sleep(300);
+    const calProbe = await js(`(function(){
+      const chip=[...document.querySelectorAll('.cal-chip')].find(x=>x.innerText.includes('跟进部门AI评分结果'));
+      const dot=chip&&chip.querySelector('.cst');
+      const day=[...document.querySelectorAll('#view .trow')].find(x=>x.innerText.includes('跟进部门AI评分结果'));
+      return {chip:!!chip,act:dot&&dot.dataset.act,id:dot&&dot.dataset.id,
+        dotCls:dot&&dot.className,title:day&&!!day.querySelector('b[data-act="open"]'),dayText:day&&day.innerText.replace(/\\s+/g,' ')};
+    })()`);
+    check('v3 日历：阶段圆点维护阶段状态，不再误改整条常规',
+      calProbe.chip && calProbe.act==='u-st' && /#s12$/.test(calProbe.id||'') && !/paused/.test(calProbe.dotCls||''),
+      JSON.stringify(calProbe), {tier:'T1',inv:null,feat:'calendar'});
+    check('v3 日历：阶段标题能打开父任务详情',
+      calProbe.chip && calProbe.title, JSON.stringify(calProbe), {tier:'T1',inv:null,feat:'calendar'});
+    await js(`S.view='mine';render();'ok'`);
+
     const liuGroupCat = await js(`(function(){
       S.f={};S.mineGroup='cat';renderMine();
       const gs=[...document.querySelectorAll('#view .gb')].map(g=>({h:g.innerText.split(String.fromCharCode(10))[0],

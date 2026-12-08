@@ -47,3 +47,4 @@ paths: version.js
 | TASK-20261207-m6-portable-snapshot | 见 git | — | 0.17.4：门禁 M6 历史快照路径与换行尾复核（纯工程工具链修复，用户可见行为不变，bump Z）；CHANGELOG 同步 |
 | TASK-20261207-v3-cat-tree-persist | 见 git | — | 0.17.5：v3 分类树可持久化、树主人可维护、部门页显示空分类（用户可见的新能力，bump Z）；CHANGELOG 同步 |
 | TASK-20261207-v3-routine-calendar-ui | 见 git | — | 0.17.6：v3 常规收成系列一行、日历前后铺开、模板段数可见、详情删除置顶与阶段同级编号；常规详情分「本期 / 规则设置」，规则页可改周期与模板段并重排未完成期（bump Z）；CHANGELOG 同步 |
+| TASK-20261207-v3-routine-calendar-ui | 见 git | — | 0.17.7：生产环境收起「切换身份（原型演示用）」与「重置演示数据」，演示能力由服务端 `CADENCE_DEMO=1` 控制（修复误把真库当原型的入口，bump Z）；CHANGELOG 同步 |

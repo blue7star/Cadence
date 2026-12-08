@@ -17,6 +17,7 @@ paths: server.js, v3.js
 - v3 分类树（0.17.5）：`/api/v3/state` 返回本部门可见的 `cats[]`（每项带 `own/by/sort`）与 `deptCat[dept]`；`/api/v3/sync` 接收 `cats[]`，只 upsert `owner_no=我` 的节点，只删除「我名下、本次未提交、未被 task/rule 引用」的节点。同部门别人的树只读可见、可选用，不能被一次 sync 改写或删除。反例：e2e「v3 分类树只写自己那棵」。
 - 常规实例窗口（0.17.6）：`routineWindow` 从「今天前 40 天 / 后 80 天」扩到「前 120 天 / 后 180 天」，年规则仍只铺 366 天；`maintain()` 在 state 读取时按新窗口补生成缺失期，不删已完成或旧窗口已有期。`stateFor().routines` 增加 `steps`（规则模板数组）与 `policy`（遇非工作日策略），让 v3 系列行与详情显示「模板 N 段」，并支撑规则页编辑。反例：e2e「v3 日历：常规在前后几个月都铺开」「v3 刘念的常规：模板 17 段可见」。
 - 常规规则写回（0.17.6）：`POST /api/v3/rule` 收 `{rule:{id,cycle,policy,steps[]}}`。只接受 `rule.owner_no = 我` 的规则，否则 404；`cycle` 只认 `day/week/month/year`；`policy` 只认 `prev`（提前到工作日）/ `next`（顺延到工作日）/ `none`（原日不动）；月规则段带 `mo`(0=本月/1=次月)+`day`，周规则带 `weekday`(1=周一…7=周日)，年规则带 `monthNo`+`day`；段名必填，空模板拒收。落库走既有 `upsertRule → regenRule`：只重排窗口内**未完成**的期次，已完成的期不删，已完成段按段名带回。返回 `{ok, rev}`，客户端需重拉 state。反例：e2e「v3 刘念的常规：规则设置页 17 段可改」。
+- 演示开关（0.17.7）：`/api/v3/state` 额外返回 `demo`，仅当服务端 `CADENCE_DEMO=1` 时为 true；生产默认 false，前端据此决定是否渲染「切换身份 / 重置演示数据」。
 
 ## 不变量
 - **身份只来自会话**：所有接口先过 `sid` cookie 的会话门，`me` 与会话不符 403、无会话 401；不接受「按请求里的 me 当身份」。导出因此没有「导别人」的口子。
@@ -76,3 +77,4 @@ paths: server.js, v3.js
 | TASK-20261207-default-v3 | 见 git | — | 0.17.2：静态入口换默认——`/` 与 `/v3` 出 v3 页面，旧版退到 `/old` 与 `/index.html`；接口语义、登录与数据不动 |
 | TASK-20261207-v3-cat-tree-persist | 见 git | — | 0.17.5：`/api/v3/state` 并入本部门分类树并带 `own/by/sort`；`/api/v3/sync` 持久化 `cats[]`（只 upsert 自己、只删自己且未被引用的节点）；新增 INV-8；`v3.js` 纳入本模块 paths 与受保护面 |
 | TASK-20261207-v3-routine-calendar-ui | 见 git | — | 0.17.6：`routineWindow` 扩到前 120 / 后 180 天（年规则仍 366 天）；`stateFor().routines` 增加 `steps` 与 `policy`；新增 `POST /api/v3/rule`，按新模板重排未完成期次、保留已完成期 |
+| TASK-20261207-v3-routine-calendar-ui | 见 git | — | 0.17.7：`/api/v3/state` 增加 `demo`，仅 `CADENCE_DEMO=1` 为 true；生产默认 false，演示用入口由此开关 |

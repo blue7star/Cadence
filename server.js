@@ -2266,7 +2266,7 @@ const server = http.createServer(async (req, res) => {
       if (isAdmin) return sendJSON(res, 403, { ok: false, msg: '管理账号不参与业务数据' });
       const st = stateFor(me);
       if (!st) return sendJSON(res, 404, { ok: false, msg: '花名册里没有这个工号' });
-      return sendJSON(res, 200, { ok: true, rev: st.rev, S: v3.buildState({ db, me, st, today: st.today }) });
+      return sendJSON(res, 200, { ok: true, rev: st.rev, demo: process.env.CADENCE_DEMO === '1', S: v3.buildState({ db, me, st, today: st.today }) });
     }
     if (p === '/api/v3/sync' && req.method === 'POST') {
       if (isAdmin) return sendJSON(res, 403, { ok: false, msg: '管理账号不参与业务数据' });

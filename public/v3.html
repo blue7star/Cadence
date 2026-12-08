@@ -887,6 +887,8 @@ let S;
 try{const raw=localStorage.getItem(VER);S=(raw&&JSON.parse(raw).ver===VER)?JSON.parse(raw):seed()}catch(e){S=seed()}
 /* v3：接服务端真库。V3ON=false 时仍按老方式落 localStorage（离线兜底） */
 let V3ON=false,V3REV=0,V3TIMER=null,V3BUSY=false;
+/* 原型演示能力只由服务端演示开关（CADENCE_DEMO=1）打开；生产 8788 不摆身份切换/重置入口 */
+let V3DEMO=false;
 /* v2.3：分类只留两级。老存档里的三级节点顶上来当工作事项，中间层删掉；有任务的节点一个不动 */
 function migrate23(){
  if(!S||!S.cats||!S.cats.some(c=>c.d>=3))return;
@@ -2642,11 +2644,11 @@ function deptsOk(){const d=myDepts();return d.length===0?true:d.indexOf(S.scope.
 function menuHtml(){
  const u=me();
  return '<div class="mh"><b>'+u.n+'</b>'+roleName(u.no)+' · '+u.dept+'（'+u.no+'）<br>当前范围：'+RNG_NAME[curRng()]+' · 可切 '+scopesOf().map(k=>RNG_NAME[k]).join(' / ')+'</div>'
- +'<label class="mini">切换身份（原型演示用）</label><select data-act="who">'+Object.values(S.users).map(x=>'<option value="'+x.no+'"'+(x.no===S.me?' selected':'')+'>'+x.n+' · '+x.dept+(x.role==='lead'?'（主管）':x.role==='admin'?'（admin）':hasReports(x.no)?'（组长）':'')+'</option>').join('')+'</select>'
+ +(V3DEMO?'<label class="mini">切换身份（原型演示用）</label><select data-act="who">'+Object.values(S.users).map(x=>'<option value="'+x.no+'"'+(x.no===S.me?' selected':'')+'>'+x.n+' · '+x.dept+(x.role==='lead'?'（主管）':x.role==='admin'?'（admin）':hasReports(x.no)?'（组长）':'')+'</option>').join('')+'</select>':'')
  +'<label class="mini">默认落地页</label><select data-act="home"><option value="home"'+(u.home==='home'?' selected':'')+'>今日（默认）</option><option value="mine"'+(u.home==='mine'?' selected':'')+'>我的工作</option><option value="cal"'+(u.home==='cal'?' selected':'')+'>日历</option><option value="dept"'+(u.home==='dept'?' selected':'')+'>部门</option><option value="admin"'+(u.home==='admin'?' selected':'')+'>管理</option></select>'
  +'<button data-act="go-admin">打开管理页</button>'
  +'<button data-act="go-report">写工作报告</button>'
- +'<button class="danger" data-act="reset">重置演示数据</button>';
+ +(V3DEMO?'<button class="danger" data-act="reset">重置演示数据</button>':'');
 }
 /* 保存常规规则：POST /api/v3/rule，服务端按新模板重排未完成的期；成功后重拉 state */
 async function ruleSave(id){
@@ -2951,7 +2953,7 @@ document.addEventListener('change',e=>{const el=e.target.closest('[data-act]');i
  if(a==='u-own'){const u=uById(id);if(!u)return;const t=T(u.task);if(!t)return;
   if(!(canEdit(t)||manage)){el.value=u.owner||'';return toast('只有执行人或主管能改这一段的人')}
   u.owner=el.value;pushLog(t.id,'段「'+u.t+'」派人：'+(el.value?U(el.value).n:'跟随上级'));save();render();return}
- if(a==='who'){S.me=el.value;const u=U(S.me);S.scope.dept=(u.dept==='公司'?'行政':u.dept);S.scope.rng='me';S.view=u.home||'home';S.selCat='';S.f={q:'',scope:'',shape:'',collab:'',st:'',who:'',imp:false,star:false,pub:false,late:false,over:false};save();render();$('#menu').classList.remove('show');$('#menu').innerHTML=menuHtml();toast('已切换为 '+u.n);return}
+ if(a==='who'){if(!V3DEMO)return;S.me=el.value;const u=U(S.me);S.scope.dept=(u.dept==='公司'?'行政':u.dept);S.scope.rng='me';S.view=u.home||'home';S.selCat='';S.f={q:'',scope:'',shape:'',collab:'',st:'',who:'',imp:false,star:false,pub:false,late:false,over:false};save();render();$('#menu').classList.remove('show');$('#menu').innerHTML=menuHtml();toast('已切换为 '+u.n);return}
  if(a==='home'){U(S.me).home=el.value;save();toast('默认落地页已保存');return}
  if(a==='f-scope'){S.f.scope=el.value;return render()}
  if(a==='f-shape'){S.f.shape=el.value;return render()}
@@ -3054,7 +3056,7 @@ async function v3Boot(){
   if(r.status===401){v3Badge('未登录');v3Login();return}
   const j=await r.json();
   if(!r.ok||!j.ok){v3Badge('连接失败');v3Toast(j.msg||'拉取真库失败：'+r.status);return}
-  S=j.S;S.v3=true;V3REV=j.rev;V3ON=true;document.body.classList.remove('v3locked');
+  S=j.S;S.v3=true;V3REV=j.rev;V3ON=true;V3DEMO=!!j.demo;document.body.classList.remove('v3locked');
   v3Badge('已接真库 · rev '+V3REV);
   render();
   try{v3Toast('已接 Cadence 真库：'+S.tasks.length+' 条任务')}catch(e){}

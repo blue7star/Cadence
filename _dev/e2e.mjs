@@ -498,6 +498,11 @@ async function main() {
       return n;
     })()`);
     check('v3 我的工作：常规行不再原地展开各期', noExpand === 1, String(noExpand), {tier:'T1',inv:null,feat:'routine'});
+    const menu = await js(`(function(){document.querySelector('#avaBtn')?.click();return (document.querySelector('#menu')||{}).innerText||''})()`);
+    check('v3 生产菜单：不摆身份切换与重置演示数据入口',
+      menu.includes('默认落地页') && !menu.includes('切换身份') && !menu.includes('重置演示数据'),
+      menu.slice(0,120), {tier:'T1',inv:null,feat:'menu'});
+    await js(`document.querySelector('#avaBtn')?.click(); 'ok'`);
 
     const detail = await js(`(function(){
       const t=S.tasks.find(x=>x.t==='能效工作台'); if(!t)return {err:'no task'};

@@ -499,9 +499,14 @@ async function main() {
     })()`);
     check('v3 我的工作：常规行不再原地展开各期', noExpand === 1, String(noExpand), {tier:'T1',inv:null,feat:'routine'});
     const menu = await js(`(function(){document.querySelector('#avaBtn')?.click();return (document.querySelector('#menu')||{}).innerText||''})()`);
-    check('v3 生产菜单：不摆身份切换与重置演示数据入口',
-      menu.includes('默认落地页') && !menu.includes('切换身份') && !menu.includes('重置演示数据'),
+    const prodTestbar = await js(`!!document.querySelector('#v3testbar')`);
+    check('v3 生产菜单：不摆身份切换、重置演示数据或测试切用户入口',
+      menu.includes('默认落地页') && !menu.includes('切换身份') && !menu.includes('重置演示数据') && !menu.includes('快速切用户') && !prodTestbar,
       menu.slice(0,120), {tier:'T1',inv:null,feat:'menu'});
+    const demoStatus = await fetch(`${BASE}/api/v3/demo-login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ no: '001015' })
+    }).then(r => r.status).catch(() => 0);
+    check('v3 生产：demo-login 固定 404', demoStatus===404, String(demoStatus), {tier:'T1',inv:null,feat:'auth'});
     await js(`document.querySelector('#avaBtn')?.click(); 'ok'`);
 
     const detail = await js(`(function(){

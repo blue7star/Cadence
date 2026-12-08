@@ -1294,6 +1294,7 @@ function homeTodayEntries(){
 function homeRow(e){
  if(e.kind==='task')return trow(e.t,{when:true});
  const g=e.g,t=e.t,u=e.u;
+ const st=u?(u.exec==='done'||u.done?'done':'todo'):(t.st||'todo');
  const period=periodTagOf(t);
  const when=u?dueTag(u.due,u.time):dueTag(t.due,t.time);
  const extra=e.count?((e.bucket==='today'||e.bucket==='doing')?'另有 ':'共 ')+e.countLabel:'';
@@ -1307,8 +1308,8 @@ function homeRow(e){
   +(u?'<span>· '+esc(u.t)+'</span>':'')
   +'<span>'+when+'</span>'
   +(extra?'<span style="color:#b45309">· '+extra+'</span>':'')
-  +(t.st==='paused'?'<span class="tag">已暂缓</span>':'')
-  +'</div></div><div class="right"><span class="mini">'+STATUS[t.st]+'</span></div></div>';
+  +(st==='paused'?'<span class="tag">已暂缓</span>':'')
+  +'</div></div><div class="right"><span class="mini">'+STATUS[st]+'</span></div></div>';
 }
 function seriesRiskEntry(g,rd){
  const insts=g.insts||[],open=insts.filter(t=>t.st!=='done');

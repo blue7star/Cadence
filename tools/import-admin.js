@@ -3,7 +3,7 @@
    用法：
      node tools/import-admin.js --db data/workbench.db \
        --file "【张三】….csv" --file "【李四】….csv" \
-       --map "张三:9101,李四:9102" [--owner 备用工号] [--tree-owner 树主人工号] [--dry] [--cats-only]
+       --map "张三:9101,李四:9102" [--owner 备用工号] [--tree-owner 树主人工号] [--dry] [--cats-only] [--fix-sort]
    映射：
      一级项目 → cat lvl1，二级项目 → cat lvl2，工作事项｜工作内容 → task.title
      频率/任务类型进 std（v3 暂不展示）；计划/实际完成、状态、优先级照搬
@@ -18,7 +18,7 @@ const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const args = process.argv.slice(2);
-const opt = { db: path.join(__dirname, '..', 'data', 'workbench.db'), owner: '', treeOwner: '', files: [], map: {}, dry: false, catsOnly: false };
+const opt = { db: path.join(__dirname, '..', 'data', 'workbench.db'), owner: '', treeOwner: '', files: [], map: {}, dry: false, catsOnly: false, fixSort: false };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--db') opt.db = path.resolve(args[++i]);
@@ -28,6 +28,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--map') String(args[++i] || '').split(',').forEach(p => { const [n, no] = p.split(':'); if (n && no) opt.map[n.trim()] = no.trim(); });
   else if (a === '--dry') opt.dry = true;
   else if (a === '--cats-only') opt.catsOnly = true;
+  else if (a === '--fix-sort') opt.fixSort = true;
   else throw new Error('未知参数 ' + a);
 }
 if (!opt.files.length) throw new Error('必须给至少一个 --file');
@@ -105,13 +106,13 @@ for (const [rk, id] of roots) {
   const [own, l1] = rk.split('||');
   const old = catRow.get(id, own);
   if (!old) { if (!opt.dry) insCat.run(id, own, 1, null, l1, rootSort.get(rk), now); catNew++; }
-  else if (String(id).startsWith('impc_') && old.sort !== rootSort.get(rk)) { if (!opt.dry) upCatSort.run(rootSort.get(rk), now, id, own); catSort++; }
+  else if (opt.fixSort && String(id).startsWith('impc_') && old.sort !== rootSort.get(rk)) { if (!opt.dry) upCatSort.run(rootSort.get(rk), now, id, own); catSort++; }
 }
 for (const [lk, id] of leaves) {
   const [own, l1, l2] = lk.split('||');
   const old = catRow.get(id, own);
   if (!old) { if (!opt.dry) insCat.run(id, own, 2, roots.get(own + '||' + l1), l2, leafSort.get(lk), now); catNew++; }
-  else if (String(id).startsWith('impc_') && old.sort !== leafSort.get(lk)) { if (!opt.dry) upCatSort.run(leafSort.get(lk), now, id, own); catSort++; }
+  else if (opt.fixSort && String(id).startsWith('impc_') && old.sort !== leafSort.get(lk)) { if (!opt.dry) upCatSort.run(leafSort.get(lk), now, id, own); catSort++; }
 }
 
 const tExists = db.prepare('SELECT id FROM task WHERE owner_no=? AND title=? AND start_date=? AND end_date=?');

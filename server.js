@@ -335,11 +335,14 @@ function ensureInstances(rule, from, to) {
   }
 }
 
-/** 生成窗口：往前 40 天；往后日/周/月 80 天，年规则 366 天（要能看到明年这一次） */
+/** 生成窗口：普通常规前后铺约一个季度（前 120 天、后 180 天），日历才能前后翻着看；
+    年常规不补今年已过去的那一次，仍只铺「本月起 → 一年后」。 */
 function routineWindow(rule) {
   const t = todayStr();
-  const ahead = rule && rule.cycle === 'year' ? 366 : 80;
-  return { from: monthStart(addDays(t, -40)), to: addDays(t, ahead) };
+  const annual = rule && rule.cycle === 'year';
+  const ahead = annual ? 366 : 180;
+  const from = annual ? monthStart(t) : monthStart(addDays(t, -120));
+  return { from, to: addDays(t, ahead) };
 }
 
 function maintain(ownerNos) {
@@ -738,10 +741,11 @@ function stateFor(meNo) {
   const watch = db.prepare('SELECT * FROM watch WHERE mgr_no=?').all(meNo)
     .map(w => ({ id: w.id, subNo: w.sub_no, ruleId: w.rule_id, kind: w.kind || 'routine', taskId: w.task_id || null }));
 
-  /* 可见范围内的常规规则元信息（下属的实例要显示标题与周期） */
-  const routines = db.prepare(`SELECT id,owner_no,title,cycle FROM rule WHERE owner_no IN (${placeholders})`)
+  /* 可见范围内的常规规则元信息（下属的实例要显示标题、周期与模板段数） */
+  const routines = db.prepare(`SELECT id,owner_no,title,cycle,policy,steps FROM rule WHERE owner_no IN (${placeholders})`)
     .all(...ownerNos)
-    .map(r => ({ id: r.id, ownerNo: r.owner_no, title: r.title, cycle: r.cycle }));
+    .map(r => ({ id: r.id, ownerNo: r.owner_no, title: r.title, cycle: r.cycle, policy: r.policy,
+      steps: JSON.parse(r.steps || '[]') }));
 
   const roster = db.prepare('SELECT no,name,role,dept,mgr_no,activated FROM emp WHERE active=1 ORDER BY no').all()
     .map(e => ({ no: e.no, name: e.name, role: e.role, dept: e.dept, mgrNo: e.mgr_no, activated: !!e.activated }));
@@ -2269,6 +2273,43 @@ const server = http.createServer(async (req, res) => {
       const r = v3.sync({ db, me, body, upsertTask, applySync, parseStages, bumpRev, upsertCat });
       if (!r.conflict) logOp(me, 'v3sync', 'w=' + r.written + ' e=' + (r.errors || []).length, ip);
       return sendJSON(res, r.conflict ? 409 : 200, r);
+    }
+
+    /* v3 改常规规则：只认规则本人的库，改完立刻按新模板重排未完成的期。
+       已完成的那几期原样保留（重排时会按段名把已完成的段带回去）。 */
+    if (p === '/api/v3/rule' && req.method === 'POST') {
+      if (isAdmin) return sendJSON(res, 403, { ok: false, msg: '管理账号不参与业务数据' });
+      const box = body.rule || {};
+      const id = String(box.id || '');
+      const row = db.prepare('SELECT * FROM rule WHERE id=?').get(id);
+      if (!row || row.owner_no !== me) return sendJSON(res, 404, { ok: false, msg: '这条例规不在你名下，改不了' });
+      const cycle = String(box.cycle || row.cycle);
+      if (!RULE_CYCLES.has(cycle)) return sendJSON(res, 400, { ok: false, msg: '周期只支持 每日 / 每周 / 每月 / 每年' });
+      const raw = Array.isArray(box.steps) ? box.steps : JSON.parse(row.steps || '[]');
+      const policy = ['prev', 'next', 'none'].includes(box.policy) ? box.policy : 'prev';
+      const steps = raw.slice(0, 60).map(s => {
+        const out = { name: String(s.name || '').trim().slice(0, 80), policy: ['prev', 'next', 'none'].includes(s.policy) ? s.policy : policy };
+        if (cycle === 'week') out.weekday = Math.min(Math.max(Number(s.weekday || 1), 1), 7);
+        if (cycle === 'month') {
+          out.mo = Number(s.mo) === 1 ? 1 : 0;
+          out.day = Math.min(Math.max(Number(s.day || 1), 1), 31);
+        }
+        if (cycle === 'year') {
+          out.monthNo = Math.min(Math.max(Number(s.monthNo || 1), 1), 12);
+          out.day = Math.min(Math.max(Number(s.day || 1), 1), 31);
+        }
+        out.time = /^\d{1,2}:\d{2}$/.test(String(s.time || '')) ? String(s.time).padStart(5, '0') : '';
+        return out;
+      }).filter(s => s.name);
+      if (!steps.length) return sendJSON(res, 400, { ok: false, msg: '模板至少要留一段，否则这条例规就没有「怎么算干完」了' });
+      const r = upsertRule(me, {
+        id, title: row.title, cycle, policy,
+        cat1: row.cat1, cat2: row.cat2, steps, active: row.active
+      });
+      if (r !== true) return sendJSON(res, 400, { ok: false, msg: typeof r === 'string' ? r : '保存规则失败' });
+      bumpRev();
+      logOp(me, 'v3rule', id + ' c=' + cycle + ' s=' + steps.length, ip);
+      return sendJSON(res, 200, { ok: true, rev: Number(db.prepare("SELECT v FROM meta WHERE k='rev'").get().v) });
     }
 
     if (p === '/api/logout' && req.method === 'POST') {

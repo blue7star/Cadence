@@ -1,12 +1,13 @@
 # MOD-tooling · 花名册导入与自检门禁
 
-paths: _dev/, import-emp.js, .agents/gates/, .agents/templates/, .agents/scripts/, .agents/schemas/, .agents/README.md, .agents/SPEC.md, .agents/review-checklist.md, .githooks/, .github/workflows/, specs/modules/, specs/features/, AGENTS.md
+paths: _dev/, import-emp.js, tools/, .agents/gates/, .agents/templates/, .agents/scripts/, .agents/schemas/, .agents/README.md, .agents/SPEC.md, .agents/review-checklist.md, .githooks/, .github/workflows/, specs/modules/, specs/features/, AGENTS.md
 
 ## 职责
 `import-emp.js`（CSV → `emp`）与自检（`_dev/e2e.mjs` 端到端断言、`_dev/verify.mjs` 提交门禁）。
 
 ## 公开行为
 - `import-emp.js`：`--dry-run` 预检、`--apply` 写库、`--on/--off` 启停用；按工号 upsert。
+- `tools/import-admin.js`：行政 CSV → task + cat。`--owner` 是整份文件缺负责人时的兜底（不是覆盖）；`--tree-owner` 让多份文件共用一棵分类树（按树主人 id 哈希，重复导入稳定）；`--cats-only` 只补/同步分类树不动任务；分类 `sort` 按 CSV 首次出现顺序写，已有 `impc_` 节点只修排序。重复导入不新增任务、不 bump rev。`--dry` 只报数。
 - `verify.mjs`：`--fast`（语法+版本+CHANGELOG+契约状态+门禁反例+断言↔INV 覆盖）、`--core`（+工作区干净+e2e 仅 T0）、`--full`（+工作区干净+起测试实例+e2e 全量+重启幂等）、`--hook`（pre-commit 调用，**等于 core 档**：钩子先按 staged 路径筛档，纯文档提交走 `--fast`）。
 - `agent_workflow.py`：`task start|submit|check|seal`。`seal` 只做候选对账（`base_revision..HEAD` 的 patch sha256 ↔ delivery/verdict 的 `candidate_digest`），不写账本。
 
@@ -50,3 +51,4 @@ paths: _dev/, import-emp.js, .agents/gates/, .agents/templates/, .agents/scripts
 | TASK-20261207-calendar-page | 见 git | — | e2e 新增 v3 日历独立页 3 条断言（导航有 `data-v="cal"`、点开标题为「日历」且铺出月历、我的工作不再有列表/日历开关），复用 1012 会话，断言后回旧版继续 |
 | TASK-20261207-m6-portable-snapshot | 见 git | — | M6 历史快照可移植：`candidate_snapshot_path` 是旧机器绝对路径时，按 `artifacts/` 之后相对位置回退；摘要先核原字节，再核 LF↔CRLF 换行尾变体（注明 `after CRLF normalization`），其他差异仍红 |
 | TASK-20261207-v3-cat-tree-persist | 见 git | — | e2e 新增 v3 分类树 6 条 INV-8 断言（树主人入口/可编辑态/新增保存/刷新仍在/删除/同部门只读）；日历「格子显示阶段名」锚点改为从实际露出的阶段 chip 反查——真实库任务变多后一格只铺 8 条，排到第 9 条的段本来就不在 DOM 里，原锚点会误判 |
+| TASK-20261208-admin-import-tree | 见 git | — | `import-admin.js` 支持 `--tree-owner` / `--cats-only`：多份行政 CSV 共用一棵树、空负责人用 `--owner` 兜底、分类 sort 按 CSV 顺序写、重复导入不 bump rev；`paths:` 补 `tools/` |

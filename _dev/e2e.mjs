@@ -471,6 +471,141 @@ async function main() {
     await asUser('1012');
   }
 
+  /* 0.17.6：常规在列表收成一行、日历铺全期次；详情删除在顶部、阶段按层级编号、模板段数可见。
+     用真实库里的 005822 / 003552 数据，断言完切回 1012 继续旧版用例。 */
+  {
+    const O = BASE.replace(/\/+$/, '');
+    await asUser('005822');
+    await goto(O + '/');
+    await waitFor(`document.querySelector('.nav-item[data-v="mine"]')`, 8000);
+    await js(`document.querySelector('.nav-item[data-v="mine"]').click(); 'ok'`);
+    await sleep(700);
+    const mine = await js(`(function(){
+      const rows=[...document.querySelectorAll('#view .ser-card')];
+      const ai=rows.filter(r=>r.innerText.includes('AI专班月会材料'));
+      return {ai:ai.length,text:ai[0]?ai[0].innerText.replace(/\\s+/g,' ').trim():''};
+    })()`);
+    check('v3 我的工作：同一个常规只占一个系列行', mine.ai === 1,
+      JSON.stringify(mine), {tier:'T1',inv:null,feat:'routine'});
+    check('v3 系列行透出常规模板段数', /模板\s*\d+\s*段/.test(mine.text),
+      mine.text, {tier:'T1',inv:null,feat:'routine'});
+    const noExpand = await js(`(function(){
+      const row=[...document.querySelectorAll('#view .ser-card')].find(r=>r.innerText.includes('AI专班月会材料'));
+      if(!row)return -1;
+      row.click();
+      const n=[...document.querySelectorAll('#view .ser-card')].filter(r=>r.innerText.includes('AI专班月会材料')).length;
+      document.querySelector('[data-act="close-drawer"]')?.click();
+      return n;
+    })()`);
+    check('v3 我的工作：常规行不再原地展开各期', noExpand === 1, String(noExpand), {tier:'T1',inv:null,feat:'routine'});
+
+    const detail = await js(`(function(){
+      const t=S.tasks.find(x=>x.t==='能效工作台'); if(!t)return {err:'no task'};
+      openTask(t.id);
+      const dh=document.querySelector('#drawer .dh');
+      return {delTop:!!(dh&&dh.querySelector('[data-act=del]')),
+        delBottom:!!document.querySelector('#drawer .dact [data-act=del]'),
+        meta:(document.querySelector('#drawer .td2-meta')||{}).innerText||'',
+        labels:[...document.querySelectorAll('#drawer .stage .n')].map(x=>x.textContent.trim())};
+    })()`);
+    check('v3 详情：删除任务在顶部，不再沉到底部', !detail.err && detail.delTop && !detail.delBottom,
+      JSON.stringify(detail), {tier:'T1',inv:null,feat:'special'});
+    check('v3 详情：发布人与创建时间可见', !detail.err && detail.meta.includes('发布人') && detail.meta.includes('创建'),
+      JSON.stringify(detail.meta), {tier:'T1',inv:null,feat:'special'});
+    const badLabel = detail.labels.find(l => /^\d+\.\d+\.\d+/.test(l) || (l.includes('.') && !/^\d+\.\d+$/.test(l)));
+    check('v3 详情：父子阶段按 2 / 2.1 编号', !detail.err && detail.labels.includes('1') &&
+      detail.labels.includes('2') && detail.labels.includes('2.1') && !badLabel,
+      JSON.stringify(detail.labels), {tier:'T1',inv:null,feat:'special'});
+    await js(`document.querySelector('#drawer [data-act="close-drawer"]')?.click(); 'ok'`);
+
+    await js(`document.querySelector('.nav-item[data-v="cal"]').click(); 'ok'`);
+    await sleep(600);
+    const cal = await js(`(async function(){
+      const snap=()=>[...document.querySelectorAll('.cal-chip')].map(x=>x.innerText.replace(/\\s+/g,' ').trim()).filter(x=>x.includes('AI专班月会'));
+      const out=[snap()];
+      for(let i=0;i<4;i++){document.querySelector('[data-act="mon"][data-v="-1"]').click();await new Promise(r=>setTimeout(r,220));}
+      out.push(snap());
+      for(let i=0;i<10;i++){document.querySelector('[data-act="mon"][data-v="1"]').click();await new Promise(r=>setTimeout(r,220));}
+      out.push(snap());
+      return out;
+    })()`);
+    check('v3 日历：常规在前后几个月都铺开', cal.every(x=>x.length>=1),
+      JSON.stringify(cal), {tier:'T1',inv:null,feat:'calendar'});
+
+    await asUser('003552');
+    await goto(O + '/');
+    await waitFor(`document.querySelector('.nav-item[data-v="mine"]')`, 8000);
+    await js(`document.querySelector('.nav-item[data-v="mine"]').click(); 'ok'`);
+    await sleep(700);
+    const liu = await js(`(function(){
+      const row=[...document.querySelectorAll('#view .ser-card')].find(r=>r.innerText.includes('月度薪酬工作'));
+      if(!row)return {err:'no row'};
+      row.click();
+      return {text:row.innerText.replace(/\\s+/g,' ').trim()};
+    })()`);
+    check('v3 刘念的常规：模板 17 段可见', !liu.err && /模板\s*17\s*段/.test(liu.text), JSON.stringify(liu), {tier:'T1',inv:null,feat:'routine'});
+    const liuDetail = await js(`(function(){
+      const t=S.tasks.find(x=>x.t==='月度薪酬工作'&&x.serCur); if(!t)return {err:'no cur'};
+      openTask(t.id);
+      const tabs=[...document.querySelectorAll('#drawer .dtab')].map(b=>b.innerText.trim());
+      return {tabs, text:(document.querySelector('#drawer')||{}).innerText.replace(/\\s+/g,' ').trim()};
+    })()`);
+    check('v3 刘念的常规详情：本期 / 规则设置两页都在', !liuDetail.err && liuDetail.tabs.includes('本期') && liuDetail.tabs.includes('规则设置'),
+      JSON.stringify(liuDetail).slice(0,200), {tier:'T1',inv:null,feat:'routine'});
+    const liuRule = await js(`(function(){
+      document.querySelector('#drawer [data-act="dtab"][data-v="rule"]')?.click();
+      const d=document.querySelector('#drawer');
+      const names=[...d.querySelectorAll('[data-rf="name"]')].map(x=>x.value);
+      return {lines:d.querySelectorAll('.rline').length,last:names[names.length-1],
+        cyc:[...d.querySelectorAll('.rchip.on')].map(x=>x.innerText),save:!!d.querySelector('[data-act="rule-save"]'),
+        pol:[...d.querySelectorAll('[data-act="rule-policy"]')].map(x=>x.innerText.trim()),
+        add:!!d.querySelector('[data-act="rule-add"]')};
+    })()`);
+    check('v3 刘念的常规：规则设置页 17 段可改', !liuRule.err && liuRule.lines === 17 &&
+      liuRule.last === '工资表/工资异动单打印签字存档' && liuRule.cyc[0] === '每月' && liuRule.save && liuRule.add,
+      JSON.stringify(liuRule).slice(0,200), {tier:'T1',inv:null,feat:'routine'});
+    check('v3 规则设置：遇非工作日三个选项都在', !liuRule.err && liuRule.pol.length === 3 &&
+      liuRule.pol.includes('提前到工作日') && liuRule.pol.includes('顺延到工作日') && liuRule.pol.includes('原日不动'),
+      JSON.stringify(liuRule.pol), {tier:'T1',inv:null,feat:'routine'});
+    await js(`document.querySelector('#drawer [data-act="close-drawer"]')?.click(); 'ok'`);
+
+    const liuGroupCat = await js(`(function(){
+      S.f={};S.mineGroup='cat';renderMine();
+      const gs=[...document.querySelectorAll('#view .gb')].map(g=>({h:g.innerText.split(String.fromCharCode(10))[0],
+        ser:g.nextElementSibling&&g.nextElementSibling.classList.contains('ser-list')?g.nextElementSibling.querySelectorAll('.ser-card').length:0}));
+      return {gs,ser:document.querySelectorAll('#view .ser-card').length,sum:document.querySelector('#view .sumline').innerText.replace(/\\s+/g,' ')};
+    })()`);
+    check('v3 我的工作：按分类时常规系列落到各自分类下，不再固定钉在顶部',
+      liuGroupCat.gs.some(g=>g.h.includes('部门运营')&&g.ser>=2) &&
+      liuGroupCat.gs.some(g=>g.h.includes('薪酬与绩效')&&g.ser>=1) &&
+      !liuGroupCat.gs.some(g=>g.h==='周期系列') && liuGroupCat.ser===3,
+      JSON.stringify(liuGroupCat).slice(0,240), {tier:'T1',inv:null,feat:'routine'});
+    const lateCards = (liuGroupCat.gs||[]).reduce((n,g)=>n+g.ser,0);
+    const sumOver = Number((liuGroupCat.sum.match(/逾期\s*(\d+)/)||[])[1]);
+    check('v3 我的工作：汇总的逾期数按常规系列算，和卡片上的欠着对得上',
+      sumOver >= 1 && sumOver === 3 && lateCards === 3,
+      `sum=${liuGroupCat.sum} / series=${lateCards}`, {tier:'T1',inv:null,feat:'routine'});
+
+    const liuSearch = await js(`(function(){
+      S.f={};S.mineGroup='time';render();
+      const el=document.querySelector('#view input[data-act=fq]');el.value='薪酬';el.dispatchEvent(new Event('input',{bubbles:true}));
+      return {q:S.f.q};
+    })()`);
+    await sleep(600);
+    const liuSearchRes = await js(`(function(){
+      return {ser:[...document.querySelectorAll('#view .ser-card')].map(x=>x.querySelector('.ser-c-title').innerText.split(String.fromCharCode(10))[0]),
+        count:document.querySelector('#view .fcount')?.innerText||''};
+    })()`);
+    check('v3 我的工作：搜索也过滤常规系列，不再是筛了还全显示',
+      liuSearch.q==='薪酬' && liuSearchRes.ser.length===1 && liuSearchRes.ser[0]==='月度薪酬工作' &&
+      /当前\s*1\s*件/.test(liuSearchRes.count),
+      JSON.stringify(liuSearchRes), {tier:'T1',inv:null,feat:'routine'});
+    await js(`S.f={};S.mineGroup='time';render();'ok'`);
+
+    await asUser('1012');
+    await goto(PAGE);
+  }
+
   /* ---------- 2 七个页面 ---------- */
   for (const v of ['today', 'assign', 'routine', 'special', 'intake', 'calendar', 'settings']) {
     const title = await nav(v);
@@ -741,22 +876,27 @@ async function main() {
   await js(`(()=>{const b=document.querySelector('.td-head [data-act=close]');if(b)b.click();return 'ok'})()`);
   await sleep(400);
 
-  /* ---------- 6.1 非工作日不排活：专项阶段不铺到周末，常规实例不整段铺开 ---------- */
-  /* 别拿「今天之后第一个周末」凑数：跨月长的常规活（月度薪酬那类）中间会断档，
-     专项阶段又只盖住自己的那几周，两边不一定落在同一个周末。
-     各找一个确实被盖住的休息日，否则测出来的是「这天本来就没活」，等于没测。 */
-  await nav('calendar');
-  const restSpots = await js(`(function(){
-    const sp = d => S.tasks.some(t=>isMineTask(t)&&t.type==='special'&&(t.stages||[]).some(s=>!s.done&&s.start&&s.end&&s.start<=d&&s.end>=d));
-    const rt = d => S.tasks.some(t=>isMineTask(t)&&t.type==='routine'&&(t.stages||[]).length&&t.start<=d&&t.end>=d);
-    let a='', b='';
-    for(let d=TODAY;d<=addDays(TODAY,90)&&!(a&&b);d=addDays(d,1)){
-      if(isWorkday(d)) continue;
-      if(!a&&sp(d)) a=d;
-      if(!b&&rt(d)) b=d;
+  /* ---------- 6.1 非工作日不排活：专项/常规的区间阶段不铺到周末 ---------- */
+  /* 不拿真实库里「碰巧盖住某个周末」的任务当夹具：那会随日期漂移，
+     今天能测、下周就测不到。直接造一个干净周末 + 两条区间阶段，测完删掉。 */
+  const restPick = await js(`(function(){
+    let d=TODAY;
+    for(let i=0;i<120;i++,d=addDays(d,1)){
+      if(dow(d)===6 && occOn(d,'all').length===0 && occOn(addDays(d,1),'all').length===0) return {sat:d,sun:addDays(d,1)};
     }
-    return {specialDay:a, routineDay:b};
+    return {};
   })()`);
+  const REST_SP = 'e2e_rest_sp', REST_RT = 'e2e_rest_rt';
+  const restMk = await apiAs('1012','/api/sync',{me:'1012',tasks:[
+    {id:REST_SP,ownerNo:'1012',assigneeNo:'1012',type:'special',title:'E2E周末专项',start:restPick.sat,end:restPick.sun,status:'doing',
+      stages:[{id:'rs1',name:'周末专项区间',start:restPick.sat,end:restPick.sun}]},
+    {id:REST_RT,ownerNo:'1012',assigneeNo:'1012',type:'routine',title:'E2E周末常规',start:restPick.sat,end:restPick.sun,status:'doing',
+      stages:[{id:'rr1',name:'周末常规区间',start:restPick.sat,end:restPick.sun}]}
+  ]});
+  check('周末区间夹具：两条区间阶段能存', restMk.status===200 && !((restMk.json||{}).errors||[]).length,
+    JSON.stringify(restMk), {tier:'T1',inv:null,feat:'calendar'});
+  await goto(PAGE); await sleep(900); await nav('calendar');
+  const restSpots = {specialDay:restPick.sat, routineDay:restPick.sat};
   const probeRest = async (day) => {
     const r = await js(`(function(){
       calCursor=monthStart('${day}'); selDay=TODAY; view='calendar'; render();
@@ -784,6 +924,7 @@ async function main() {
     !!restSpots.routineDay && !restRt.err && restRt.chips === 0 &&
     restRt.panel.rows === 0 && restRt.panel.empty.includes('休息日'),
     JSON.stringify({ spots: restSpots, restRt }), {tier:'T1',inv:null,feat:'calendar'});
+  await apiAs('1012','/api/sync',{me:'1012',del:{tasks:[REST_SP,REST_RT]}});
 
   /* ---------- 6.2 阶段能就地改名称和日期，不用删了重建 ---------- */
   /* 挑一个「至少有一段没子任务、没勾完成、够缩两天」的专项：有子任务的阶段日期是派生的、
@@ -4374,3 +4515,4 @@ main().catch((e) => {
   if (child) killTree(child.pid);
   process.exit(2);
 });
+

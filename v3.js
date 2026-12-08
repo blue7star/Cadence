@@ -64,6 +64,14 @@ function buildState(ctx) {
 
   const recById = {};
   (st.routines || []).forEach(r => { recById[r.id] = cycleToRec(r.cycle); });
+  /* 常规模板：规则步数要能回到页面上，否则「我设了 17 段」在 v3 只剩一条空壳。 */
+  const ruleSteps = new Map();
+  const ruleMeta = new Map();
+  (st.rules || []).forEach(r => { ruleSteps.set(r.id, Array.isArray(r.steps) ? r.steps : []); ruleMeta.set(r.id, { cycle: r.cycle, policy: r.policy || 'prev' }); });
+  (st.routines || []).forEach(r => {
+    if (!ruleSteps.has(r.id)) ruleSteps.set(r.id, Array.isArray(r.steps) ? r.steps : []);
+    if (!ruleMeta.has(r.id)) ruleMeta.set(r.id, { cycle: r.cycle, policy: r.policy || 'prev' });
+  });
 
   const tasks = [];
   const units = [];
@@ -142,7 +150,10 @@ function buildState(ctx) {
     const rawTitle = String(cur.title || '');
     const clean = rawTitle.replace(/\s*\d{4}[-/]\d{1,2}([-/]\d{1,2})?\s*$/, '').trim() || rawTitle;
     S.series.push({
-      id: sid, owner: cur.ownerNo, t: clean, freq: recById[rid] || '每月', steps: [],
+      id: sid, owner: cur.ownerNo, t: clean, freq: recById[rid] || '每月',
+      cycle: (ruleMeta.get(rid) || {}).cycle || '',
+      policy: (ruleMeta.get(rid) || {}).policy || 'prev',
+      steps: ruleSteps.get(rid) || [],
       n: rows.length, done: rows.filter(r => r.status === 'done').length
     });
   });

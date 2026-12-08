@@ -154,6 +154,21 @@ button{font-family:inherit}
 .grp-h .spacer{flex:1}
 .tbl.compact .tbl-h,.tbl.compact .tr{grid-template-columns:minmax(0,1fr) 78px 168px 122px 100px;gap:10px}
 .tbl.ser .tbl-h,.tbl.ser .tr{grid-template-columns:minmax(0,1fr) 118px 72px 150px 118px;gap:12px}
+/* 常规系列：一张紧凑卡片，不再用五列表格把信息甩到屏幕两头 */
+.ser-list{display:flex;flex-direction:column;gap:8px;padding:10px;background:#fff;border:1px solid #e6e9f0;border-top:0;border-radius:0 0 12px 12px}
+.ser-card{display:grid;grid-template-columns:minmax(0,1fr) 190px 132px;gap:18px;align-items:center;padding:12px 14px;border:1px solid #eef1f6;border-radius:10px;background:#fff;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.ser-card:hover{border-color:#cfdbf0;box-shadow:0 3px 12px rgba(15,23,42,.05)}
+.ser-c-title{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.ser-c-title b{font-size:13.5px;color:#111827;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ser-c-sub{font-size:11.5px;color:#94a3b8;margin-top:4px}
+.ser-c-progress{min-width:0}
+.ser-c-num{display:flex;align-items:baseline;justify-content:space-between;font-size:11.5px;color:#94a3b8}
+.ser-c-num b{font-size:12.5px;color:#334155;font-weight:650}
+.ser-c-progress .pbar{display:block;width:100%;height:5px;background:#f1f5f9;border-radius:999px;overflow:hidden;margin-top:6px}
+.ser-c-progress .pbar i{display:block;height:100%;background:#3b82f6;border-radius:999px}
+.ser-c-next{text-align:right;font-size:11.5px;color:#94a3b8}
+.ser-c-next b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:#b45309}
+.ser-c-next b.ok{color:#0b7a6d}
 .verdict{font-size:13.5px;line-height:1.95;color:#1f2534;background:#fafbff;border:1px solid #eef1f8;border-radius:10px;padding:12px 14px;margin:2px 0 12px}
 .verdict b{color:#d92d20;font-weight:700}
 .exitbar{display:flex;gap:6px;flex-wrap:wrap;padding:2px 0 4px}
@@ -203,10 +218,10 @@ button{font-family:inherit}
 .g3+.tbl,.g2>.tbl{margin-left:32px}
 .tbl.ind{margin-left:32px;margin-bottom:12px;border-radius:10px;border:1px solid #e4ddfb}
 /* ---------- 台账表格（对齐行政母版「周期维护任务清单」的观感） ---------- */
-.gb{display:flex;align-items:center;gap:8px;margin:16px 0 0;padding:9px 13px;border-radius:10px 10px 0 0;background:#f4f1fe;border:1px solid #e4ddfb;border-bottom:0;font-weight:600;font-size:12.5px;color:#4c3fbf}
+.gb{display:flex;align-items:center;gap:8px;margin:16px 0 0;padding:9px 13px;border-radius:10px 10px 0 0;background:#f8fafc;border:1px solid #e6e9f0;border-bottom:0;font-weight:600;font-size:12.5px;color:#334155}
 .gb:first-of-type{margin-top:4px}
-.gb .cnt{background:#fff;border-radius:999px;padding:1px 8px;font-size:11px;color:#4c3fbf;border:1px solid #e4ddfb}
-.gb .gb-note{font-weight:400;color:#8b86ad;font-size:11px}
+.gb .cnt{background:#fff;border-radius:999px;padding:1px 8px;font-size:11px;color:#475569;border:1px solid #e2e8f0}
+.gb .gb-note{font-weight:400;color:#94a3b8;font-size:11px}
 .tbl{border:1px solid #e4ddfb;border-radius:0 0 10px 10px;background:#fff;overflow:hidden}
 .tbl-h,.tr{display:grid;grid-template-columns:minmax(0,1fr) 118px 72px 138px 104px 104px;gap:12px;align-items:center;padding:8px 13px}
 .tbl-h{background:#f8f9fc;border-bottom:1px solid var(--line2);font-size:11px;color:#8d95a6}
@@ -634,6 +649,78 @@ tr:last-child td{border-bottom:0}tbody tr:hover{background:#fafbfd}
 .td2-b .sub a.dl{display:inline;color:#475569;border-bottom:1px dashed #cbd5e1;text-decoration:none}
 .td2-b .sub a.dl.empty{color:#94a3b8}
 .td2-ins .ipick{margin-left:auto}
+.td2-meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11.5px;color:#94a3b8;margin:-6px 0 12px}
+.td2-meta b{color:#475569;font-weight:600}
+.note-view{font-size:12.5px;line-height:1.7;color:#334155;background:#fbfcfe;border:1px solid #f1f5f9;border-radius:9px;padding:8px 11px;white-space:pre-wrap}
+
+/* ===== v2.6 详情页：常规设置收成一条，段表像清单 ===== */
+.drawer{width:860px}
+.recbar{margin:0 0 4px;border:1px solid #eef2f7;border-radius:10px;background:#fbfcfe;overflow:hidden}
+.recbar-h{display:flex;align-items:center;gap:9px;padding:8px 12px;font-size:11.5px;color:#64748b}
+.recbar-h .rl{font-size:10.5px;letter-spacing:.04em;color:#94a3b8}
+.recbar-h b{font-size:12.5px;color:#0f172a;font-weight:600}
+.recbar-h .rpill{background:#eef2f7;color:#475569;border-radius:20px;padding:1px 8px;font-size:11px}
+.recbar-h .tog{margin-left:auto;border:0;background:none;color:#2563eb;font-size:11.5px;cursor:pointer;padding:2px 4px}
+.recbar.open .recbar-b{display:block}
+.recbar-b{display:none;padding:10px 12px 12px;border-top:1px dashed #eef2f7;background:#fff}
+.recgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 26px}
+.recgrid>div{display:flex;gap:8px;padding:5px 0;border-bottom:1px dashed #f1f5f9;font-size:11.5px;line-height:1.45;color:#334155}
+.recgrid i{flex:0 0 20px;font-style:normal;color:#94a3b8;font-size:10.5px;font-variant-numeric:tabular-nums;padding-top:1px}
+.recgrid span{min-width:0}
+
+.sec-title .cntpill{font-size:11px;font-weight:600;color:#475569;background:#f1f5f9;border-radius:20px;padding:1px 8px}
+.sec-title .secbar{width:76px;height:4px;border-radius:3px;background:#eef1f5;overflow:hidden;flex:0 0 76px}
+.sec-title .secbar i{display:block;height:100%;background:#2563eb;border-radius:3px}
+
+.stage-list{border:1px solid #f1f5f9;border-radius:10px;background:#fff;padding:3px 10px 4px;margin-top:2px}
+.stage{padding:6px 2px;border-bottom:1px solid #f5f7fa}
+.stage-list>.stage:last-child{border-bottom:0}
+.stage:hover{background:#fbfdff}
+.stage.kid{margin-left:15px;padding-left:10px;border-left:2px solid #eef2f7;background:#fdfeff}
+.stage .n{background:#f1f5f9;color:#64748b;font-weight:600;font-size:10.5px;width:20px;height:20px;flex:0 0 20px}
+.stage.on .n{background:#dcfce7;color:#15803d}
+.stage .sname{font-size:12.5px;color:#1e293b}
+.stage.on .sname{color:#94a3b8;text-decoration:line-through}
+.stage .st-d{background:#fff;border:1px solid #eef2f7;color:#64748b;line-height:17px;border-radius:6px;padding:0 6px}
+.stage .btn{padding:0;width:20px;height:20px;display:inline-grid;place-items:center;font-size:11.5px;border-radius:6px;color:#94a3b8;border:1px solid transparent;background:none;line-height:1}
+.stage:hover .btn{border-color:#eef2f7;background:#fff;color:#475569}
+.stage .btn:hover{color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff}
+.stage .btn.danger:hover{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+@media (max-width:900px){.recgrid{grid-template-columns:1fr}}
+
+/* ===== 详情页页签：本期 / 规则设置 ===== */
+.dtabs{display:flex;align-items:center;gap:5px;padding:2px 0 9px;margin-bottom:11px;border-bottom:1px solid #eef2f7}
+.dtab{border:1px solid #e5eaf1;background:#fff;font-size:12px;color:#64748b;padding:4px 11px;border-radius:8px;cursor:pointer;font-family:inherit}
+.dtab.on{background:#0f172a;border-color:#0f172a;color:#fff;font-weight:600}
+.dtabs .dt-meta{margin-left:auto;font-size:11px;color:#94a3b8}
+.curline{display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:#f8fafc;border:1px solid #eef2f7;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:#475569}
+.curline b{color:#0f172a;font-weight:600}
+.curline .ov{color:#b42318;background:#fee4e2;border-radius:20px;padding:1px 8px;font-size:11px;font-weight:600}
+
+.rule-tab{padding-bottom:8px}
+.rule-note{font-size:11.5px;color:#64748b;line-height:1.6;background:#f8fafc;border:1px solid #eef2f7;border-radius:9px;padding:8px 11px;margin-bottom:12px}
+.rule-note b{color:#0f172a}
+.rule-row{display:flex;align-items:center;gap:10px;margin-bottom:11px;flex-wrap:wrap}
+.rule-row label{font-size:11px;color:#94a3b8;min-width:60px}
+.rule-chips{display:flex;gap:4px}
+.rchip{border:1px solid #e5eaf1;background:#fff;color:#475569;font-size:12px;padding:4px 11px;border-radius:8px;cursor:pointer;font-family:inherit}
+.rchip.on{background:#eef4ff;border-color:#bfdbfe;color:#1d4ed8;font-weight:600}
+.rsel{border:1px solid #e5eaf1;border-radius:7px;padding:4px 7px;font-size:12px;background:#fff;color:#1e293b}
+.rdim{font-size:11px;color:#94a3b8}
+.rule-lines{border:1px solid #f1f5f9;border-radius:10px;padding:2px 10px}
+.rline{display:grid;grid-template-columns:26px 1fr 138px 76px 24px;gap:6px;align-items:center;padding:5px 0;border-bottom:1px dashed #f1f5f9}
+.rule-lines .rline:last-child{border-bottom:0}
+.rline .rn{font-size:10.5px;color:#94a3b8;font-variant-numeric:tabular-nums}
+.rline input,.rline select{border:1px solid #e5eaf1;border-radius:6px;padding:3px 6px;font-size:11.5px;font-family:inherit;color:#1e293b;background:#fff;min-width:0;width:100%}
+.rline input:focus,.rline select:focus{outline:none;border-color:#93b4f8;background:#fff}
+.rline .rnm{font-size:12px}
+.rline .rtime{padding:2px 4px}
+.rdate{display:flex;align-items:center;gap:3px}
+.rdate input[type=number]{width:42px;text-align:center;padding:3px 2px}
+.rdate select{width:auto;min-width:54px;padding-right:2px}
+.rule-actions{margin-top:9px;display:flex;align-items:center;gap:9px}
+.rule-foot{position:sticky;bottom:0;background:#fff;padding:10px 0 2px;margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid #f1f5f9}
+@media (max-width:760px){.rline{grid-template-columns:22px 1fr 24px}.rline .rdate,.rline .rtime{grid-column:2/4}}
 </style>
 
 <style>
@@ -793,7 +880,7 @@ function seed(){
   selCat:'',selDay:D(0),expanded:{c1:1,c11:1,r1:1,r3:1},
   f:{q:'',scope:'',shape:'',collab:'',st:'',who:'',imp:false,star:false,pub:false,late:false,over:false},
   starMap:{'L01':['sp3','t15'],'A02':['t18'],'H01':['sp2'],'H03':['sp1']},
-  reports:[],logs:{},pubFold:false,stPop:'',colmode:'full',logOpen:false,
+  reports:[],logs:{},pubFold:false,stPop:'',colmode:'full',logOpen:false,tmplOpen:true,dtab:'cur',ruleDraft:null,
   cfg:{waitY:3,waitR:7,riskDays:3,mineWorkday:true,todoInDept:false} /* 口径配置：等待黄标/红标天数、我的日历是否只显工作日、待办是否计部门达成（默认不计） */};
 }
 let S;
@@ -969,7 +1056,7 @@ const SCOPE_NAME=function(d){return d==='mine'?'我的事项':d+' · 部门台�
 const COLLAB={self:['我自己','不用谁确认，直接就是你的事'],assign:['指派 · 即生效','对方立刻收到，归他执行；他改状态，你的台账实时刷新'],handover:['转交 · 需接收','对方点「接收」之前，这件事还挂在你名下']};
 const SHAPE={once:['就一件 · 一次做完','日历上只有这一条，勾完就结束'],repeat:['周期 · 自己重复','做完本期才排下期，或按时间窗口自动铺'],phased:['多阶段 · 分步推进','进度由阶段派生，不用手填百分比']};
 const scopeOf=function(t){return t.dept||'mine'};
-const shapeOf=function(t){if(unitsOf(t.id).some(u=>u.kind==='stage'))return 'phased';return t.shape||(t.rec?'repeat':'once')};
+const shapeOf=function(t){if(t.rec)return 'repeat';if(unitsOf(t.id).some(u=>u.kind==='stage'))return 'phased';return t.shape||'once'};
 const collabOf=function(t){return t.collab||(t.ass?'handover':(t.by!==t.owner?'assign':'self'))};
 /* 派生优先级：形态 > 协作 > 归属。周期任务不管记在哪本账上，它都还是「常规」。 */
 const typeOf=function(t){var s=shapeOf(t);if(s==='repeat')return 'routine';if(s==='phased')return 'special';if(collabOf(t)==='handover')return 'assign';return t.dept?'dept':'temp'};
@@ -1274,27 +1361,54 @@ function renderHome(){
    周期和专项不能当普通任务行：漏铺的整期、卡在哪一段，列表里根本看不见。 */
 const mineOwner=()=>S.ro||S.me;
 function mineList(){return S.tasks.filter(t=>t.owner===mineOwner()&&!(t.ser&&!t.serCur))}
+/* 日历要铺开整条常规：列表只留当前期，日历则把历史/未来各期都摊在日期上 */
+function calList(){return S.tasks.filter(t=>t.owner===mineOwner())}
 function rootOf(cid){let c=cat(cid),g=0;while(c&&c.p&&g++<9)c=cat(c.p);return c?c.n:'未分类'}
 /* 周期系列：真系列 + 历史周期任务按「去掉结尾日期」的标题归堆（生产数据就是这样，标题相同＝同一件事） */
-function seriesGroupsOf(owner){
+function seriesGroupsOf(owner, pool){
  const out=[];
+ const poolIds=pool?new Set(pool.map(t=>t.id)):null;
  S.series.filter(s=>s.owner===owner).forEach(s=>{
-  out.push({id:s.id,t:s.t,freq:s.freq,steps:(s.steps||[]).length,
-   insts:S.tasks.filter(t=>t.series===s.id).sort((x,y)=>(x.due||'').localeCompare(y.due||''))});
+  const insts=S.tasks.filter(t=>t.series===s.id).sort((x,y)=>(x.due||'').localeCompare(y.due||''));
+  if(poolIds&&!insts.some(t=>poolIds.has(t.id)))return;
+  out.push({id:s.id,t:s.t,freq:s.freq,steps:(s.steps||[]),insts});
  });
  const loose=S.tasks.filter(t=>t.rec&&!t.series&&t.owner===owner),m={};
  loose.forEach(t=>{const k=t.t.replace(/\s*\d{1,2}\/\d{1,2}$/,'').trim();(m[k]=m[k]||[]).push(t)});
- Object.keys(m).forEach(k=>out.push({id:'g:'+k,t:k,freq:m[k][0].rec,steps:0,loose:1,
-  insts:m[k].sort((x,y)=>(x.due||'').localeCompare(y.due||''))}));
+ Object.keys(m).forEach(k=>{
+  const all=m[k];
+  if(poolIds&&!all.some(t=>poolIds.has(t.id)))return;
+  const sample=all.find(x=>unitsOf(x.id).some(u=>u.kind==='stage'))||all[0];
+  const steps=sample?unitsOf(sample.id).filter(u=>!u.parent&&u.kind==='stage').map(u=>u.t):[];
+  out.push({id:'g:'+k,t:k,freq:all[0].rec,steps,loose:1,
+   insts:all.sort((x,y)=>(x.due||'').localeCompare(y.due||''))});
+ });
  return out;
 }
+/* 系列当前那一期：优先服务端标的当期，其次最早未完成，最后第一期 */
+function serCurOf(g){
+ const insts=g.insts||[],f=insts[0]||{};
+ const next=insts.filter(t=>t.st!=='done').sort((x,y)=>(x.due||'').localeCompare(y.due||''))[0];
+ return insts.find(t=>t.serCur)||next||f;
+}
+function serNextOf(g){
+ const insts=g.insts||[];
+ return insts.filter(t=>t.st!=='done').sort((x,y)=>(x.due||'').localeCompare(y.due||''))[0]||insts[0]||{};
+}
 function mineStats(list){
- const ym=D(0).slice(0,7),act=list.filter(t=>t.st!=='done'),own=mineOwner();
- return {act:act.length,over:act.filter(isOver).length,wait:act.filter(t=>isStuck(t)).length,
+ const ym=D(0).slice(0,7),own=mineOwner(),gs=seriesGroupsOf(own);
+ /* 常规不是一条任务：在办 / 逾期按「这个系列还有没有没做完的期、最早那期是否过了」算，
+    否则当期已完成、后面还有几十期时，汇总会显示「在办 0、逾期 0」，和卡片上的欠着打架 */
+ const plain=list.filter(t=>!t.rec),act=plain.filter(t=>t.st!=='done');
+ const sAct=gs.filter(g=>g.insts.some(t=>t.st!=='done'));
+ const sOver=gs.filter(g=>{const n=serNextOf(g);return n&&n.due&&isOver(n)});
+ let total=plain.length,doneN=plain.filter(t=>t.st==='done').length;
+ gs.forEach(g=>{total+=g.insts.length;doneN+=g.insts.filter(t=>t.st==='done').length});
+ return {act:act.length+sAct.length,over:act.filter(isOver).length+sOver.length,wait:act.filter(t=>isStuck(t)).length,
   done:list.filter(t=>t.st==='done').length,
   month:list.filter(t=>t.st==='done'&&(t.doneAt||'').slice(0,7)===ym).length,
-  rate:list.length?Math.round(list.filter(t=>t.st==='done').length/list.length*100):0,
-  series:seriesGroupsOf(own).length,spec:act.filter(t=>shapeOf(t)==='phased').length};
+  rate:total?Math.round(doneN/total*100):0,
+  series:gs.length,spec:act.filter(t=>shapeOf(t)==='phased').length};
 }
 /* 按层级看台账：一级项目 → 二级项目 → 工作事项 → 任务行，一张表内树形展开 */
 let cmDs='';
@@ -1436,18 +1550,18 @@ function lrow(t,opt){
 /* 周期系列一行 = 一件事，展开才看各期 */
 function seriesRow(g){
  const insts=g.insts||[],f=insts[0]||{},done=insts.filter(t=>t.st==='done').length;
- const next=insts.filter(t=>t.st!=='done').sort((x,y)=>(x.due||'').localeCompare(y.due||''))[0];
- const rate=insts.length?Math.round(done/insts.length*100):0,open=!!(S.serOpen&&S.serOpen[g.id]);
+ const next=serNextOf(g);
+ const cur=serCurOf(g);
+ const rate=insts.length?Math.round(done/insts.length*100):0;
  const late=next&&next.due&&dayDiff(next.due)>0;
- let h='<div class="tr" data-act="ser" data-id="'+g.id+'">'
-  +'<div><div class="nm"><b>'+esc(g.t)+'</b><span class="tag">'+esc(g.freq||'每月')+'</span>'+(f.imp?'<span class="tag hot">重点</span>':'')+'</div>'
-  +'<div class="sub">'+(insts.length?insts.length+' 期':'还没铺期')+' · '+(open?'收起 ▴':'展开各期 ▾')+'</div></div>'
-  +'<span class="dim">'+esc(f.cat?rootOf(f.cat):'—')+'</span>'
-  +'<span>'+esc(f.owner?U(f.owner).n:'—')+'</span>'
-  +'<span><span class="pbar"><i style="width:'+rate+'%"></i></span> <span class="dim">'+done+'/'+insts.length+' 期</span></span>'
-  +'<span class="dim">'+(next&&next.due?(late?'<b style="color:#b45309">欠着 '+esc(String(next.due).slice(5))+'</b>':'下一期 '+esc(String(next.due).slice(5))):'<span style="color:#0b7a6d">全部完成</span>')+'</span></div>';
- if(open)h+=insts.length?insts.map(t=>lrow(t,{sub:1})).join(''):'<div class="tr"><span class="dim">这个系列一期都没有</span></div>';
- return h;
+ const cat=f.cat?rootOf(f.cat):'';
+ return '<div class="ser-card" data-act="'+(cur?'open':'')+'" data-id="'+(cur?cur.id:'')+'"'+(cur?' title="打开当期；各期在日历里看"':'')+'>'
+  +'<div><div class="ser-c-title"><b>'+esc(g.t)+'</b><span class="tag">'+esc(g.freq||'每月')+'</span>'
+  +(g.steps&&g.steps.length?'<span class="tag" title="这个系列每期默认带 '+g.steps.length+' 段">模板 '+g.steps.length+' 段</span>':'')
+  +(f.imp?'<span class="tag hot">重点</span>':'')+'</div>'
+  +'<div class="ser-c-sub">'+(insts.length?insts.length+' 期 · 当期 '+(cur&&cur.due?esc(String(cur.due).slice(5)):'—')+' · 点开当期':'还没铺期')+(cat?' · '+esc(cat):'')+'</div></div>'
+  +'<div class="ser-c-progress"><div class="ser-c-num"><span><b>'+done+'</b> / '+insts.length+' 期</span><span>'+rate+'%</span></div><span class="pbar"><i style="width:'+rate+'%"></i></span></div>'
+  +'<div class="ser-c-next">'+(next&&next.due?(late?'<b>欠着 '+esc(String(next.due).slice(5))+'</b>':'<b class="ok">下一期 '+esc(String(next.due).slice(5))+'</b>'):'<b class="ok">全部完成</b>')+'<span>'+(late?'最早欠着':'下一节点')+'</span></div></div>';
 }
 function tblHeadSer(){return '<div class="tbl-h"><span>周期任务</span><span>挂在哪</span><span>负责人</span><span>做到第几期</span><span>下一个节点</span></div>'}
 /* 专项一行 = 一件事，段进度和卡点写在行里 */
@@ -1470,7 +1584,7 @@ function seriesBlock(g){
  const open=!!(S.serOpen&&S.serOpen[g.id]);
  let h='<div class="trow" data-act="ser" data-id="'+g.id+'" style="cursor:pointer"><span class="bar routine"></span><div class="body">'
   +'<div class="t"><b>'+esc(g.t)+'</b><span class="chip routine">周期</span><span class="tag">'+esc(g.freq||'每月')+'</span>'
-  +(g.steps?'<span class="tag" title="段模板挂在系列上，每期自动带段">模板 '+g.steps+' 段</span>':'')
+  +(g.steps&&g.steps.length?'<span class="tag" title="段模板挂在系列上，每期自动带段">模板 '+g.steps.length+' 段</span>':'')
   +(bare.length?'<span class="tag warn" title="这些期一段都没铺：'+bare.map(t=>esc(t.due)).join('、')+'">漏铺段 '+bare.length+' 期</span>':'')
   +'</div><div class="meta"><span>履行 <b>'+done+'/'+insts.length+'</b> 期（'+rate+'%）</span>'
   +'<span>· 下一期 '+(next?esc(next.due||'—')+'（'+STATUS[next.st]+'）':'<span class="mini">全部完成</span>')+'</span>'
@@ -1504,38 +1618,54 @@ function renderMine(){
   h+='<div class="seg" style="margin:-2px 0 10px">'+[['time','按时间'],['shape','按形状'],['cat','按分类'],['st','按状态']].map(x=>'<button class="'+(S.mineGroup===x[0]?'on':'')+'" data-act="mg" data-v="'+x[0]+'">'+x[1]+'</button>').join('')
    +(S.mineGroup==='shape'?'<span class="mini" style="margin-left:8px">周期看做到第几期，专项看卡在哪一段</span>':'')+'</div>';
   const act=shown.filter(t=>t.st!=='done'),done=shown.filter(t=>t.st==='done');
-  const g=(l,name,note)=>l.length?'<div class="gb">'+name+' <span class="cnt">'+l.length+'</span>'+(note?'<span class="gb-note">'+note+'</span>':'')+'</div><div class="tbl">'+tblHead()+l.join('')+'</div>':'';
- const gsBlock=(l)=>l.length?'<div class="gb">周期系列 <span class="cnt">'+l.length+'</span><span class="gb-note">同一件事按周 / 按月重复，点开看各期</span></div><div class="tbl ser">'+tblHeadSer()+l.join('')+'</div>':'';
+  /* 一个常规任务只占一行：周期实例在系列行里展开，不能再按每一期铺进下面的台账 */
+  const sers=seriesGroupsOf(mineOwner(),shown);
+  const nr=(l)=>l.filter(t=>!t.rec);
+  const nrs=nr(act);
+  /* 分组必须把常规一起分：否则切「按分类 / 按状态」时只有零星几条动，看起来像没生效 */
+  const mix=(name,serL,rowL,note)=>{
+   const n=serL.length+rowL.length;
+   if(!n)return '';
+   return '<div class="gb">'+name+' <span class="cnt">'+n+'</span>'+(note?'<span class="gb-note">'+note+'</span>':'')+'</div>'
+    +(serL.length?'<div class="ser-list">'+serL.map(seriesRow).join('')+'</div>':'')
+    +(rowL.length?'<div class="tbl">'+tblHead()+rowL.join('')+'</div>':'');
+  };
   const T_=(x)=>'<div class="tbl">'+tblHead()+x.map(t=>lrow(t)).join('')+'</div>';
   if(S.mineGroup==='time'){
-   h+=g(act.filter(isOver).map(t=>lrow(t)),'逾期')
-    +g(act.filter(t=>t.due===D(0)&&!isOver(t)).map(t=>lrow(t)),'今天')
-    +g(act.filter(t=>!isStuck(t)&&!isOver(t)&&t.due&&untilDays(t.due)>0&&untilDays(t.due)<=7).map(t=>lrow(t)),'本周')
-   
-    +g(act.filter(t=>!isStuck(t)&&!isOver(t)&&(!t.due||untilDays(t.due)>7)).map(t=>lrow(t)),'以后 / 无截止');
+   const bucketOfSer=(g)=>{const c=serNextOf(g);
+    if(c&&c.due&&isOver(c))return 'over';
+    if(c&&c.due===D(0))return 'today';
+    if(c&&c.due&&untilDays(c.due)>0&&untilDays(c.due)<=7)return 'week';
+    return 'later'};
+   [['over','逾期'],['today','今天'],['week','本周'],['later','以后 / 无截止']].forEach(([k,name])=>{
+    h+=mix(name,sers.filter(g=>bucketOfSer(g)===k),
+     nrs.filter(t=>k==='over'?isOver(t):k==='today'?(t.due===D(0)&&!isOver(t)):k==='week'?(t.due&&!isOver(t)&&untilDays(t.due)>0&&untilDays(t.due)<=7):(!isOver(t)&&(!t.due||untilDays(t.due)>7))).map(lrow));
+   });
   }else if(S.mineGroup==='shape'){
-   const gs=seriesGroupsOf(mineOwner());
-   h+=gsBlock(gs.map(seriesRow))
-    +g(act.filter(t=>shapeOf(t)==='phased').map(specRow),'专项','段进度只数叶子；父段只读')
-    +g(act.filter(t=>!t.rec&&shapeOf(t)!=='phased'&&collabOf(t)!=='assign').map(t=>lrow(t)),'一次性')
-    +g(act.filter(t=>collabOf(t)==='assign'&&!t.rec&&shapeOf(t)!=='phased').map(t=>lrow(t)),'协作 · 别人派的或我派的','周期按系列算、专项按段算，这里只放一次性');
+   h+=mix('周期系列',sers,[],'同一件事按周 / 按月重复，点开当期；各期在日历里看')
+    +mix('专项',[],nrs.filter(t=>shapeOf(t)==='phased').map(specRow),'段进度只数叶子；父段只读')
+    +mix('一次性',[],nrs.filter(t=>shapeOf(t)!=='phased'&&collabOf(t)!=='assign').map(lrow))
+    +mix('协作 · 别人派的或我派的',[],nrs.filter(t=>collabOf(t)==='assign'&&shapeOf(t)!=='phased').map(lrow),'周期按系列算、专项按段算，这里只放一次性');
   }else if(S.mineGroup==='cat'){
-   const m={};act.forEach(t=>{const k=rootOf(t.cat);(m[k]=m[k]||[]).push(t)});
-   Object.keys(m).sort((x,y)=>m[y].length-m[x].length).forEach(k=>{h+=g(m[k].map(t=>lrow(t)),esc(k))});
+   const m={};
+   sers.forEach(g=>{const c=serCurOf(g),k=(c&&c.cat)?rootOf(c.cat):'未分类';(m[k]=m[k]||{s:[],t:[]}).s.push(g)});
+   nrs.forEach(t=>{const k=t.cat?rootOf(t.cat):'未分类';(m[k]=m[k]||{s:[],t:[]}).t.push(t)});
+   Object.keys(m).sort((x,y)=>(m[y].s.length+m[y].t.length)-(m[x].s.length+m[x].t.length)).forEach(k=>{h+=mix(esc(k),m[k].s,m[k].t.map(lrow))});
   }else{
-   ['todo','doing','paused'].forEach(k=>{h+=g(act.filter(t=>t.st===k).map(t=>lrow(t)),STATUS[k])});
+   ['todo','doing','paused'].forEach(k=>{
+    h+=mix(STATUS[k],sers.filter(g=>serNextOf(g)&&serNextOf(g).st===k),nrs.filter(t=>t.st===k).map(lrow));
+   });
   }
-  if(!act.length)h+='<div class="empty">没有进行中的任务</div>';
-  if(done.length)h+='<div class="fold" data-act="fold-done">已完成 '+done.length+' 件'+(S.doneOpen?' · 收起 ▴':' · 展开 ▾')+'</div>'+(S.doneOpen?T_(done.map(t=>lrow(t))):'');
+  if(!act.length&&!sers.length)h+='<div class="empty">没有进行中的任务</div>';
+  if(done.some(t=>!t.rec))h+='<div class="fold" data-act="fold-done">已完成 '+done.filter(t=>!t.rec).length+' 件'+(S.doneOpen?' · 收起 ▴':' · 展开 ▾')+'</div>'+(S.doneOpen?T_(done.filter(t=>!t.rec).map(t=>lrow(t))):'');
  }
  h+='</div>';
  $('#view').innerHTML=h;
 }
 /* ================= 视图：日历（0.17.3 从「我的工作」拎出来独立成页） =================
-   和「我的工作」吃同一份 mineList + 同一排筛选：列表管形状与状态，日历管日期与当天安排。
-   两处看到的是同一批任务，只是铺法不同，不存在第二套口径。 */
+   和「我的工作」吃同一批任务：列表把常规折成系列一行，日历把同一系列的每一期都铺到日期上。 */
 function renderCal(){
- const all=mineList(),shown=applyFilter(all);
+ const all=calList(),shown=applyFilter(all);
  let h='<div class="card">';
  h+=fbar({seg:'',
    who:Object.values(S.users).filter(u=>u.no===S.me).concat(Object.values(S.users).filter(u=>u.dept===me().dept&&u.no!==S.me)),
@@ -1995,21 +2125,85 @@ function renderAdmin(){
 /* v2.4 详情页：按「人做事」的顺序排，不按数据字段排
    第一行 归类（一条路径，点改才变下拉）
    第二行 三问：截止 / 进度 / 谁做
-   第三行 怎么算干完（步骤或段）——这是任务主体，占最大面积
+   第三行 工作内容（步骤或段）——这是任务主体，占最大面积
    第四行 备注
    折行   重复 · 标签
    底部   交给别人 / 改任务名 / 删除 / 变更日志
    已删：怎么拆 KPI、计划开始+实际完成并排、归到哪下拉、在部门台账里定位、发起人、节奏说明 */
 /* v2.5 详情页：按三 agent 流程改（Planner 契约 docs/tasks/2026-12-07-详情页v5.md）
    本次修正：顶部三卡压矮 / 知情人回到页面 / 段与子段常显增删改 / 改名移进标题 */
+/* 常规任务的「规则设置」页：周期 + 模板段可改，保存后由服务端按新模板重排未完成的期 */
+function ruleDraftOf(t,ser){
+ const sid=ser.id;
+ if(S.ruleDraft&&S.ruleDraft.sid===sid&&S.ruleDraft.task===t.id)return S.ruleDraft;
+ const raw=(Array.isArray(ser.steps)?ser.steps:[]).map(s=>({
+  name:s.name||'',weekday:Number(s.weekday||1),mo:Number(s.mo)===1?1:0,
+  monthNo:Number(s.monthNo||1),day:Number(s.day||1),time:s.time||'',policy:s.policy||ser.policy||'prev'
+ }));
+ S.ruleDraft={sid,task:t.id,id:String(sid).replace(/^ser_/,''),cycle:ser.cycle||'month',
+  policy:ser.policy||'prev',
+  steps:raw.length?raw:[{name:'',weekday:1,mo:0,monthNo:1,day:1,time:'',policy:'prev'}]};
+ return S.ruleDraft;
+}
+function ruleDateCell(d,s,i,ro){
+ if(d.cycle==='day')return '<span class="rdim">按工作日生成</span>';
+ if(d.cycle==='week')return '<span class="rdate"><select '+(ro?'disabled ':'')+'data-rf="weekday" data-i="'+i+'">'
+  +[['1','周一'],['2','周二'],['3','周三'],['4','周四'],['5','周五'],['6','周六'],['7','周日']]
+    .map(([v,n])=>'<option value="'+v+'"'+(Number(s.weekday)===Number(v)?' selected':'')+'>'+n+'</option>').join('')+'</select></span>';
+ if(d.cycle==='month')return '<span class="rdate"><select '+(ro?'disabled ':'')+'data-rf="mo" data-i="'+i+'">'
+  +'<option value="0"'+(Number(s.mo)===0?' selected':'')+'>本月</option><option value="1"'+(Number(s.mo)===1?' selected':'')+'>次月</option></select>'
+  +'<input type="number" min="1" max="31" '+(ro?'disabled ':'')+'data-rf="day" data-i="'+i+'" value="'+Number(s.day||1)+'" title="几号"><span class="rdim">日</span></span>';
+ return '<span class="rdate"><select '+(ro?'disabled ':'')+'data-rf="monthNo" data-i="'+i+'">'
+  +Array.from({length:12},(_,k)=>'<option value="'+(k+1)+'"'+(Number(s.monthNo)===k+1?' selected':'')+'>'+(k+1)+'月</option>').join('')+'</select>'
+  +'<input type="number" min="1" max="31" '+(ro?'disabled ':'')+'data-rf="day" data-i="'+i+'" value="'+Number(s.day||1)+'" title="几日">'
+  +'<span class="rdim">日</span></span>';
+}
+function ruleTabHtml(t,ser){
+ const d=ruleDraftOf(t,ser), ro=ser.owner!==S.me;
+ const cyc=[['day','每日'],['week','每周'],['month','每月'],['year','每年']];
+ let h='<div class="rule-tab">';
+ h+='<div class="rule-note">这条例规按周期自动生成本期任务。改完点保存：<b>未完成</b>的期按新模板重排，已完成的那几期原样不动。</div>';
+ h+='<div class="rule-row"><label>周期</label><div class="rule-chips">'
+  +cyc.map(([v,n])=>'<button class="rchip'+(d.cycle===v?' on':'')+'" '+(ro?'disabled ':'')+(ro?'':'data-act="rule-cycle" data-v="'+v+'" data-id="'+t.id+'"')+'>'+n+'</button>').join('')
+  +'</div></div>';
+ h+='<div class="rule-row"><label>遇非工作日</label><div class="rule-chips">'
+  +[['prev','提前到工作日'],['next','顺延到工作日'],['none','原日不动']].map(([v,n])=>
+    '<button class="rchip'+(d.policy===v?' on':'')+'" '+(ro?'disabled ':'')+(ro?'':'data-act="rule-policy" data-v="'+v+'" data-id="'+t.id+'"')+'>'+n+'</button>').join('')
+  +'</div></div>';
+ h+='<div class="sec-title"><span>模板段</span><span class="cntpill">'+d.steps.length+' 段</span></div>';
+ h+='<div class="rule-lines">'+d.steps.map((s,i)=>{
+  return '<div class="rline"><span class="rn">'+String(i+1).padStart(2,'0')+'</span>'
+   +'<input class="rnm" '+(ro?'disabled ':'')+'data-rf="name" data-i="'+i+'" value="'+esc(s.name)+'" placeholder="这一段做什么">'
+   +ruleDateCell(d,s,i,ro)
+   +'<input class="rtime" type="time" '+(ro?'disabled ':'')+'data-rf="time" data-i="'+i+'" value="'+esc(s.time||'')+'">'
+   +'<button class="btn danger" '+(ro?'disabled ':'')+'data-act="rule-del" data-i="'+i+'" data-id="'+t.id+'" title="删掉这段">✕</button></div>';
+ }).join('')+'</div>';
+ if(ro){
+  h+='<div class="rule-foot"><span class="rdim">这条例规挂在 '+esc(U(ser.owner).n)+' 名下，只有本人能改；这里是只读模板。</span></div>';
+ }else{
+  h+='<div class="rule-actions"><button class="btn sm" data-act="rule-add" data-id="'+t.id+'">＋ 加一段</button><span class="rdim">段名、日期、时间都能直接改</span></div>';
+  h+='<div class="rule-foot"><button class="btn primary" data-act="rule-save" data-id="'+t.id+'">保存规则</button><span class="rdim">保存后立刻重排未完成的期</span></div>';
+ }
+ return h+'</div>';
+}
 function openTask(id){
- const t=T(id);if(!t)return;S.selTask=id;
+ const t=T(id);if(!t)return;if(S.selTask!==id)S.dtab='cur';S.selTask=id;
  const manage=t.owner===S.me||t.by===S.me||canManage(t.dept)||me().role==='admin';
  const ed=canEdit(t);
  const starOn=(S.starMap[S.me]||[]).includes(t.id);
  const si=segInfo(t);
  const dchip=(k,ph,val)=>'<span class="dchip'+(val?'':' empty')+'" data-act="pick-date" data-k="'+k+'" data-v="'+esc(val||'')+'" title="点一下改日期">'+(val?esc(val):'＋ '+ph)+'</span>';
  const catTxt=t.cat?catPath(t):(t.dept?'未分类':'我的事项');
+ const ser=t.series?(S.series||[]).find(x=>x.id===t.series):null;
+ const tmpl=ser&&Array.isArray(ser.steps)&&ser.steps.length?ser.steps
+   :(t.rec?unitsOf(t.id).filter(u=>!u.parent&&u.kind==='stage').map(u=>({name:u.t})):[]);
+ const ruleTab=!!(ser&&t.rec);
+ const dt=ruleTab&&S.dtab==='rule'?'rule':'cur';
+ /* 详情要交代「这条谁发的、什么时候建的、多急、是不是从父任务拆出来的」 */
+ const madeBy=t.by||t.owner;
+ const parTask=t.v3parent?T(t.v3parent):null;
+ const serRows=t.series?S.tasks.filter(x=>x.series===t.series&&x.start).sort((a,b)=>String(a.start).localeCompare(String(b.start))):[];
+ const serNo=t.series?serRows.findIndex(x=>x.id===t.id)+1:0;
  const tree=catTreeOf(t);
  const treeIds=((S.deptCat&&S.deptCat[tree])||[]).filter(i=>cat(i));
  const l1s=treeIds.filter(i=>cat(i).d===1);
@@ -2021,11 +2215,40 @@ function openTask(id){
  let h='<div class="dh"><b class="ttl" data-act="t-rename" title="点一下改任务名">'+esc(t.t)+'</b>'+(TYPE_CHIP[typeOf(t)]||'')
   +'<span style="flex:1"></span>'
   +'<button class="btn sm'+(starOn?' star-on':'')+'" data-act="star" data-id="'+t.id+'" title="标了星才进「重点」">'+(starOn?'★ 已标重点':'☆ 标为重点')+'</button>'
+  +((manage&&t.owner===S.me)?'<button class="btn sm danger" data-act="del" data-id="'+t.id+'">删除任务</button>':'')
   +'<button class="btn sm" data-act="close-drawer">关闭 ✕</button></div><div class="db">';
+
+ if(ruleTab){
+  h+='<div class="dtabs"><button class="dtab'+(dt==='cur'?' on':'')+'" data-act="dtab" data-v="cur" data-id="'+t.id+'">本期</button>'
+   +'<button class="dtab'+(dt==='rule'?' on':'')+'" data-act="dtab" data-v="rule" data-id="'+t.id+'">规则设置</button>'
+   +'<span class="dt-meta">'+esc(t.rec)+' · 模板 '+tmpl.length+' 段</span></div>';
+ }
+ if(dt==='rule'){
+  h+=ruleTabHtml(t,ser);
+  $('#drawer').innerHTML=h;$('#drawerWrap').classList.add('show');
+  $('#drawer').onclick=()=>{};
+  return;
+ }
+ /* 本期一句话：当前卡在哪一段、截止、逾期没有 */
+ if(ruleTab){
+  const leaves=unitsOf(t.id).filter(u=>!kidsOfU(u.id).length);
+  const curU=leaves.find(u=>!uDone(u));
+  const curOver=curU&&curU.due&&curU.due<D(0);
+  h+='<div class="curline">'+(curU
+   ?('<b>当前：'+esc(curU.t)+'</b>'+(curU.due?'<span>截止 '+esc(curU.due.slice(5))+'</span>':'')+(curOver?'<span class="ov">已逾期</span>':'')+(curU.owner?'<span>'+esc(U(curU.owner).n)+'</span>':''))
+   :'<b>本期已全部完成</b>')
+   +'<span style="margin-left:auto">'+(serNo?'第 '+serNo+' / '+serRows.length+' 期 · ':'')+'已做 '+si.done+' / '+si.leaf+' 段</span></div>';
+ }
 
  /* ① 归属 */
  h+='<div class="td2-cat"><i>归类</i><b>'+esc(catTxt)+'</b>'
   +(catPop?'<button class="catpen" data-act="cat-edit" title="改归类">✎</button>':'')+catPop+'</div>';
+ /* ①.5 来源：谁发的、什么时候建的、多急、从哪拆来的 */
+ h+='<div class="td2-meta"><span>发布人 <b>'+esc(U(madeBy).n)+'</b>'+(madeBy!==t.owner?' · '+esc(U(madeBy).dept||''):'')+'</span>'
+  +(t.createdAt?'<span>创建 '+esc(String(t.createdAt).slice(0,10))+'</span>':'')
+  +'<span>优先级 <b>'+esc(t.pri||'中')+'</b></span>'
+  +(parTask?'<span>来自「'+esc(parTask.t)+'」</span>':'')
+  +'</div>';
 
  /* ② 三问（压矮版） */
  const overdue=t.st!=='done'&&t.due&&isOver(t);
@@ -2039,7 +2262,7 @@ function openTask(id){
   +'<div class="sub">'+(ed?stSel(t):'<span>' + STATUS[t.st] + ' 🔒</span>')+'</div></div>';
  h+='<div class="td2-b"><i>谁做</i><div class="big">'
   +((manage&&!S.v3)?'<select class="qst" data-act="owner" data-id="'+t.id+'">'+Object.values(S.users).map(u=>'<option value="'+u.no+'"'+(u.no===t.owner?' selected':'')+'>'+u.n+'</option>').join('')+'</select>':esc(U(t.owner).n))
-  +'</div><div class="sub">'+esc(t.dept||'我的事项')+(t.by&&t.by!==t.owner?' · 来自 '+esc(U(t.by).n):'')+'</div></div>';
+  +'</div><div class="sub">'+esc(t.dept||'我的事项')+'</div></div>';
  h+='</div>';
 
  /* ③ 知情人（v2.5 找回：只读可见、能收到进展的人） */
@@ -2050,48 +2273,63 @@ function openTask(id){
   +(!S.v3&&others.length?'<span class="ipick">'+others.map(n=>'<a data-act="ins-add" data-n="'+esc(n)+'">＋ '+esc(n)+'</a>').join('')+'</span>':'')
   +'</div>';
 
- /* ④ 主体：怎么算干完 */
+ /* ③.5 没接上系列元信息的常规，至少把周期和模板段数交代一句；
+    有系列的走顶部「规则设置」页，可在那里直接改模板。 */
+ if(t.rec&&!ser){
+  h+='<div class="td2-row"><span><i>常规设置</i>'+esc(t.rec)+' · '+(tmpl.length?'模板 '+tmpl.length+' 段':'未设模板段')+'</span></div>';
+ }
+
+ /* ④ 主体：工作内容（步骤或段） */
  const ckDone=(t.ck||[]).filter(c=>c.s).length;
- h+='<div class="sec-title">怎么算干完<span class="mini" style="margin-left:8px;font-weight:400">'
-  +(si.hasStage?('共 '+si.leaf+' 段，已做 '+si.done+' 段'):(t.ck&&t.ck.length?(ckDone+' / '+t.ck.length+' 条'):''))+'</span></div>';
+ const pctDone=si.hasStage&&si.leaf?Math.round(si.done/si.leaf*100):(t.ck&&t.ck.length?Math.round(ckDone/t.ck.length*100):0);
+ h+='<div class="sec-title"><span>工作内容</span>'
+  +(si.hasStage?('<span class="cntpill">'+si.leaf+' 段 · 已做 '+si.done+'</span><span class="secbar"><i style="width:'+pctDone+'%"></i></span>'):'')
+  +'</div>';
  if(si.hasStage){
   const ius=unitsOf(t.id),top=ius.filter(u=>!u.parent);
   const segRow=(u,dep,lb)=>{const kk=kidsOfU(u.id),ok=uDone(u),ro=kk.length>0;
-   return '<div class="stage'+(ok?' on':'')+'" data-u="'+u.id+'" data-id="'+u.id+'"'+(dep?' style="margin-left:16px;border-left:2px solid #e2e8f0;padding-left:8px"':'')+(ro?'':' data-act="u-st" title="点一下＝完成／取消"')+'>'
+   return '<div class="stage'+(ok?' on':'')+(dep?' kid':'')+'" data-u="'+u.id+'" data-id="'+u.id+'"'+(ro?'':' data-act="u-st" title="点一下＝完成／取消"')+'>'
     +'<span class="n">'+lb+'</span>'
     +'<span class="t">'
      +'<span class="sname" title="'+esc(u.t)+'">'+esc(u.t)+'</span>'
      +'<span class="st-d" data-act="u-due" data-id="'+u.id+'" title="点一下改这段的截止">'+(u.due?esc(u.due.slice(5)):'＋日期')+'</span>'
      +((ro||S.v3)?'<small>'+uOwnerHtml(u)+'</small>':((u.dispatch&&u.dispatch!=='none')?('<i class="mini" style="font-style:normal">'+DISP_N[u.dispatch]+'</i>'):''))
      +((ro||S.v3)?'':'<select class="qst uown" data-act="u-own" data-id="'+u.id+'" title="这一段派给谁"><option value="">跟随</option>'+Object.values(S.users).map(x=>'<option value="'+x.no+'"'+(x.no===u.owner?' selected':'')+'>'+x.n+'</option>').join('')+'</select>')
-     +'<button class="btn sm" data-act="u-add-sub" data-id="'+u.id+'" title="在这段下面加子段">＋子</button>'
-     +'<button class="btn sm" data-act="u-rename" data-id="'+u.id+'" title="改段名">改</button>'
-     +'<button class="btn sm danger" data-act="u-del" data-id="'+u.id+'" title="删掉这段">×</button>'
+     +'<button class="btn" data-act="u-add-sub" data-id="'+u.id+'" title="在这段下面加子段">＋</button>'
+     +'<button class="btn" data-act="u-rename" data-id="'+u.id+'" title="改段名">✎</button>'
+     +'<button class="btn danger" data-act="u-del" data-id="'+u.id+'" title="删掉这段">✕</button>'
     +'</span></div>'
    +kk.map((k,i)=>segRow(k,dep+1,lb+'.'+(i+1))).join('')};
-  h+='<div class="stage-list" id="stageList">'+(top.map(u=>segRow(u,0,String(u.seq))).join('')||'<div class="td2-hint">暂无段</div>')+'</div>';
-  h+='<div style="margin-top:9px"><button class="btn sm" data-act="u-add" data-id="'+t.id+'">＋ 加一段</button><span class="mini" style="margin-left:8px">段名点「改」；日期点一下就能改；子段用「＋子」</span></div>';
+  h+='<div class="stage-list" id="stageList">'+(top.map((u,i)=>segRow(u,0,String(i+1))).join('')||'<div class="td2-hint">暂无段</div>')+'</div>';
+  h+='<div style="margin-top:9px;display:flex;align-items:center;gap:10px"><button class="btn sm" data-act="u-add" data-id="'+t.id+'">＋ 加一段</button><span class="mini">段名右侧 ✎ 改名 · 日期点一下就能改 · ＋ 加子段</span></div>';
  }else{
   h+=(t.ck||[]).map((c,i)=>'<div class="ck'+(c.s?' on':'')+'"><span class="cb'+(c.s?' on':'')+'" data-act="ck" data-id="'+t.id+'" data-i="'+i+'">'+(c.s?'✓':'')+'</span><span class="txt">'+esc(c.n)+'</span><button class="btn sm" data-act="ck-del" data-id="'+t.id+'" data-i="'+i+'" title="删掉这条">×</button></div>').join('')
    ||'<div class="td2-hint">没拆步骤——整条干完，把上面的状态改成「已完成」就算完成。</div>';
   h+=(S.v3?'<div class="td2-hint" style="margin-top:9px">v3 beta：没拆段的整条任务直接改状态；步骤清单暂不保存</div>':'<div style="margin-top:9px"><input id="ckNew" placeholder="加一条步骤，回车" style="width:100%;border:1px dashed var(--line);border-radius:8px;padding:7px 10px;font-size:12px"></div>');
  }
 
- /* ⑤ 备注 */
- h+='<div class="sec-title">备注</div><textarea id="fNote" '+(S.v3?'readonly title="v3 beta 暂不保存备注" ':'')+'rows="3" style="width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px;line-height:1.6;font-family:inherit;resize:vertical" placeholder="现在做到哪、跟谁确认过、接下来做什么">'+esc(t.note||'')+'</textarea>';
+ /* ⑤ 备注：v3 不保存备注，就别摆一个能打字却存不下的输入框；有旧备注只读看 */
+ if(t.note)h+='<div class="sec-title">备注</div><div class="note-view">'+esc(t.note)+'</div>';
+ else if(!S.v3)h+='<div class="sec-title">备注</div><textarea id="fNote" rows="3" style="width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px;line-height:1.6;font-family:inherit;resize:vertical" placeholder="现在做到哪、跟谁确认过、接下来做什么"></textarea>';
 
- /* ⑥ 重复 · 标签（次要，压成一行） */
- h+='<div class="td2-row"><span><i>重复</i><select '+(S.v3?'disabled ':'')+'data-act="rec-freq" data-id="'+t.id+'">'
-  +['','每日','每周','每月','每季度','每半年','每年'].map(v=>'<option value="'+v+'"'+((t.rec||'')===v?' selected':'')+'>'+(v||'不重复')+'</option>').join('')+'</select>'
-  +(!S.v3&&t.rec?'<a class="lnk" data-act="rec-next" data-id="'+t.id+'">补一期</a><a class="lnk" data-act="rec-off" data-id="'+t.id+'">停止</a>':'')+'</span>'
-  +'<span><i>标签</i><input id="fTags" '+(S.v3?'disabled ':'')+'value="'+esc((t.tags||[]).join('，'))+'" placeholder="逗号分隔" style="width:180px;border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:12px"></span></div>';
+ /* ⑥ 节奏 · 标签：v3 只读；没有内容就不占一行 */
+ if(S.v3){
+  const tags=(t.tags||[]).filter(Boolean);
+  if(t.rec||tags.length)h+='<div class="td2-row"><span><i>节奏</i>'+esc(t.rec||'不重复')+(t.rec?'（在「规则设置」里改）':'')+'</span>'
+   +(tags.length?'<span><i>标签</i>'+esc(tags.join('、'))+'</span>':'')+'</div>';
+ }else{
+  h+='<div class="td2-row"><span><i>重复</i><select data-act="rec-freq" data-id="'+t.id+'">'
+   +['','每日','每周','每月','每季度','每半年','每年'].map(v=>'<option value="'+v+'"'+((t.rec||'')===v?' selected':'')+'>'+(v||'不重复')+'</option>').join('')+'</select>'
+   +(t.rec?'<a class="lnk" data-act="rec-next" data-id="'+t.id+'">补一期</a><a class="lnk" data-act="rec-off" data-id="'+t.id+'">停止</a>':'')+'</span>'
+   +'<span><i>标签</i><input id="fTags" value="'+esc((t.tags||[]).join('，'))+'" placeholder="逗号分隔" style="width:180px;border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:12px"></span></div>';
+ }
 
- /* ⑦ 变更日志 */
- h+='<div class="td2-log"><a class="lnk" data-act="log-fold">变更日志 '+(S.logOpen?'▴':'▾')+'</a>'
+ /* ⑦ 变更日志：v3 的任务级日志还没接上，没有记录就不摆一个永远空的入口 */
+ if(!S.v3||(S.logs[t.id]||[]).length)h+='<div class="td2-log"><a class="lnk" data-act="log-fold">变更日志 '+(S.logOpen?'▴':'▾')+'</a>'
   +(S.logOpen?'<div class="oplog">'+((S.logs[t.id]||[]).slice(-12).reverse().map(l=>'<div>'+l.ts+' · '+l.w+' · '+esc(l.m)+'</div>').join('')||'<div>暂无记录</div>')+'</div>':'')+'</div>';
 
  /* ⑧ 底部动作（改名已移进标题，这里不再有） */
- h+='<div class="dact">'+(S.v3?'':'<button class="btn sm primary" data-act="hv-menu" data-id="'+t.id+'">交给别人…</button>')+''+((manage&&(!S.v3||t.owner===S.me))?'<button class="btn sm danger" data-act="del" data-id="'+t.id+'">删除任务</button>':'')+'<span style="flex:1"></span><span class="mini">★ 星标＝「重点」</span></div>';
+ h+='<div class="dact">'+(S.v3?'':'<button class="btn sm primary" data-act="hv-menu" data-id="'+t.id+'">交给别人…</button>')+'<span style="flex:1"></span><span class="mini">★ 星标＝「重点」</span></div>';
  $('#drawer').innerHTML=h;$('#drawerWrap').classList.add('show');
  const _pop=$('#catPop');
  if(_pop){
@@ -2410,6 +2648,27 @@ function menuHtml(){
  +'<button data-act="go-report">写工作报告</button>'
  +'<button class="danger" data-act="reset">重置演示数据</button>';
 }
+/* 保存常规规则：POST /api/v3/rule，服务端按新模板重排未完成的期；成功后重拉 state */
+async function ruleSave(id){
+ const t=T(id),d=S.ruleDraft;
+ if(!t||!d)return;
+ if(!d.steps.length)return toast('模板至少要留一段');
+ const steps=d.steps.map(s=>({name:String(s.name||'').trim(),weekday:+s.weekday||1,mo:+s.mo?1:0,
+  monthNo:+s.monthNo||1,day:Math.min(Math.max(+s.day||1,1),31),time:s.time||'',policy:s.policy||d.policy}));
+ if(steps.some(s=>!s.name))return toast('还有段没写名字，先把名字补上');
+ const view=S.view,vt=JSON.parse(JSON.stringify(S.vt||{})),mon=S.mon;
+ try{
+  const r=await fetch('/api/v3/rule',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({rule:{id:d.id,cycle:d.cycle,policy:d.policy,steps}})});
+  const j=await r.json();
+  if(!r.ok||!j.ok)return toast(j.msg||('规则保存失败：'+r.status));
+  S.ruleDraft=null;S.dtab='cur';
+  await v3Boot();
+  S.view=view;S.vt=vt;if(mon)S.mon=mon;render();openTask(id);
+  toast('规则已保存：未完成的期按新模板重排');
+ }catch(e){toast('规则保存失败：'+e.message)}
+}
+
 /* ================= 事件 ================= */
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');
@@ -2423,6 +2682,13 @@ document.addEventListener('click',e=>{
  if(a==='open')return openTask(id);
  if(a==='cat-edit'){const b=el.closest('.td2-cat'),p2=b.querySelector('.catpop');if(p2)p2.style.display=(p2.style.display==='flex'?'none':'flex');return}
   if(a==='close-drawer'){$('#drawerWrap').classList.remove('show');S.selTask='';return render()}
+ if(a==='rec-tmpl'){S.tmplOpen=!S.tmplOpen;if($('#drawerWrap').classList.contains('show')&&S.selTask)return openTask(S.selTask);return}
+ if(a==='dtab'){S.dtab=v;S.ruleDraft=null;return openTask(id)}
+ if(a==='rule-cycle'){const d=S.ruleDraft;if(!d)return;d.cycle=v;return openTask(id)}
+ if(a==='rule-policy'){const d=S.ruleDraft;if(!d)return;d.policy=v;d.steps.forEach(s=>s.policy=v);return openTask(id)}
+ if(a==='rule-add'){const d=S.ruleDraft;if(!d)return;d.steps.push({name:'',weekday:1,mo:0,monthNo:1,day:1,time:'',policy:d.policy});return openTask(id)}
+ if(a==='rule-del'){const d=S.ruleDraft;if(!d)return;const i=+el.dataset.i;if(d.steps.length<=1)return toast('模板至少要留一段');d.steps.splice(i,1);return openTask(id)}
+ if(a==='rule-save'){return ruleSave(id)}
  if(a==='close-modal'){$('#modalWrap').classList.remove('show');S.pub.fromTodo='';return}
  if(a==='star'){const arr=S.starMap[S.me]=S.starMap[S.me]||[];const i=arr.indexOf(id);if(i<0)arr.push(id);else arr.splice(i,1);save();
   if($('#drawerWrap').classList.contains('show'))openTask(id);return render()}
@@ -2716,6 +2982,17 @@ document.addEventListener('input',e=>{const el=e.target.closest('[data-act]');
  if(d.id==='fTags')t.tags=d.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean);if(d.id==='fNote')t.note=d.value;
  if(d.id==='fCat'){t.cat=d.value||null;pushLog(t.id,d.value?('挂到 '+cat(d.value).n):'移出分类（未分类）');save();openTask(t.id);render();return}
  clearTimeout(d._h);d._h=setTimeout(()=>{save();if(d.id==='fNx')toast('下一步已保存')},400)});
+/* 规则编辑：输入只改草稿，不触发整页重绘，避免打字时丢焦点 */
+document.addEventListener('input',e=>{
+ const el=e.target.closest('[data-rf]');
+ if(!el||!S.ruleDraft)return;
+ const i=+el.dataset.i,s=S.ruleDraft.steps[i];if(!s)return;
+ s[el.dataset.rf]=el.type==='number'?Number(el.value||1):el.value;
+});
+document.addEventListener('change',e=>{
+ const el=e.target.closest('[data-rf2]');
+ if(el&&el.dataset.rf2==='policy'&&S.ruleDraft)S.ruleDraft.policy=el.value==='none'?'none':'prev';
+});
 /* 菜单是 fixed 浮层：窗口缩放时重算位置（菜单还开着不该因为它站错地方就消失），用户滚动时收起。
    缩放本身会带一次 reflow 滚动事件，150ms 内的不算用户滚动，否则菜单会被自己挤掉 */
 let _lastResize=0;

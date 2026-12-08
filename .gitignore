@@ -18,6 +18,7 @@ _dev/.api-db/
 _dev/.migrate-db/
 _dev/.shot-db/
 _dev/.probe-db/
+_dev/.preview-db/
 _dev/.*.err
 
 node_modules/
